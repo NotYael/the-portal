@@ -4,7 +4,7 @@ import { AI_REQUESTS_PER_MINUTE, rateLimit, readBody, requireUser } from "@/lib/
 
 /** Answers a question from the selected month's rows plus six months of totals. No fallback answer. */
 export async function POST(request: Request) {
-  const user = await requireUser();
+  const user = await requireUser("expenses");
   if (user instanceof Response) return user;
   const limited = rateLimit(`ai:${user.id}`, AI_REQUESTS_PER_MINUTE);
   if (limited) return limited;

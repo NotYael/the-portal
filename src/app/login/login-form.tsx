@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
@@ -128,7 +129,11 @@ export function LoginForm() {
         ) : null}
       </form>
 
-      {supabaseConfigured ? null : (
+      {supabaseConfigured ? (
+        <p className="m-0 text-[13px] text-muted">
+          Got an invite? <Link href="/signup">Create your account</Link>
+        </p>
+      ) : (
         <>
           <div className="flex items-center gap-3 text-[13px] text-muted">
             <div className="h-px grow bg-line" />

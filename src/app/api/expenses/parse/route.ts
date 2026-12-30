@@ -10,7 +10,7 @@ import { parseExpensesWithRules } from "@/lib/expense-parser";
  * the short PARSE_TIME_LIMIT runs out.
  */
 export async function POST(request: Request) {
-  const user = await requireUser();
+  const user = await requireUser("expenses");
   if (user instanceof Response) return user;
   const limited = rateLimit(`ai:${user.id}`, AI_REQUESTS_PER_MINUTE);
   if (limited) return limited;

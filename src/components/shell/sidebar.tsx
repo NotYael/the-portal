@@ -5,8 +5,10 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { CountdownCompact } from "@/features/countdown/countdown";
 import { endMockSession } from "@/lib/auth/session-cookie";
+import { TOOL_PAGES, isActive, landingFor } from "@/lib/access";
+import { useProfile } from "@/lib/data/profile";
 import { useReminders } from "@/lib/data/reminders";
-import { usePortalData, useToday } from "@/lib/data/store";
+import { useToday } from "@/lib/data/store";
 import { dueSoonCount } from "@/lib/reminders";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/config";
@@ -14,23 +16,11 @@ import { useToast } from "../ui/toast";
 import { LogoMark } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
 
-const NAV = [
-  { href: "/", label: "Home" },
-  { href: "/expenses", label: "Expenses" },
-  { href: "/goals", label: "Goals" },
-  { href: "/jobs", label: "Job agent" },
-  { href: "/journal", label: "Journal" },
-  { href: "/reminders", label: "Reminders" },
-  { href: "/digest", label: "Weekly digest" },
-] as const;
-
-function isActive(pathname: string, href: string) {
-  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
-}
-
 export function Sidebar() {
   const pathname = usePathname();
-  const data = usePortalData();
+  const { profile } = useProfile();
+  // Nothing until the profile loads, so a page someone can't open never flashes in the nav.
+  const nav = profile ? TOOL_PAGES.filter((p) => profile.tools.includes(p.tool)) : [];
   const today = useToday();
   const { reminders } = useReminders();
   // Overdue or due in the next 7 days.
@@ -62,7 +52,7 @@ export function Sidebar() {
       className="flex flex-col gap-1 border-b border-line bg-surface px-4 py-4 min-[780px]:sticky min-[780px]:top-0 min-[780px]:h-dvh min-[780px]:w-[220px] min-[780px]:overflow-y-auto min-[780px]:shrink-0 min-[780px]:border-r min-[780px]:border-b-0 min-[780px]:py-6"
     >
       <div className="flex items-center justify-between gap-2 px-2 pb-2 min-[780px]:pb-5">
-        <Link href="/" className="flex items-center gap-2.5 text-ink no-underline hover:text-ink">
+        <Link href={profile ? landingFor(profile.tools) : "/"} className="flex items-center gap-2.5 text-ink no-underline hover:text-ink">
           <LogoMark />
           <span className="font-display text-lg font-bold">The Portal</span>
         </Link>
@@ -74,11 +64,11 @@ export function Sidebar() {
         </div>
       </div>
 
-      {/* Home shows the big one. */}
-      {pathname === "/" ? null : <CountdownCompact />}
+      {/* Home shows the big one; it's part of Home, so only people with Home see it. */}
+      {pathname === "/" || !profile?.tools.includes("home") ? null : <CountdownCompact />}
 
       <div ref={rail}className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] min-[780px]:mx-0 min-[780px]:flex-col min-[780px]:overflow-visible min-[780px]:px-0 min-[780px]:pb-0">
-        {NAV.map((item) => {
+        {nav.map((item) => {
           const active = isActive(pathname, item.href);
           return (
             <Link
@@ -119,7 +109,7 @@ export function Sidebar() {
         <ThemeToggle />
       </div>
       <div className="hidden items-center justify-between gap-2 border-t border-line px-2 pt-3 min-[780px]:flex">
-        <span className="truncate text-sm font-semibold">{data?.profile.name ?? " "}</span>
+        <span className="truncate text-sm font-semibold">{profile?.name || " "}</span>
         <button type="button" onClick={logOut} className="min-h-11 cursor-pointer text-[13px] text-muted underline hover:text-ink">
           Log out
         </button>

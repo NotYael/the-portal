@@ -9,7 +9,7 @@ import { AI_REQUESTS_PER_MINUTE, rateLimit, readBody, requireUser } from "@/lib/
  * keeps its template insights.
  */
 export async function POST(request: Request) {
-  const user = await requireUser();
+  const user = await requireUser("expenses");
   if (user instanceof Response) return user;
   const body = await readBody(request, insightsRequest);
   if (body instanceof Response) return body;

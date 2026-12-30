@@ -34,7 +34,7 @@ export interface DigestData {
   subject: string;
 }
 
-function rangeLabel(from: ISODate, to: ISODate) {
+export function rangeLabel(from: ISODate, to: ISODate) {
   const a = parseISODate(from);
   const b = parseISODate(to);
   if (a.month === b.month) return `${a.day}–${b.day} ${MONTHS_LONG[b.month - 1]} ${b.year}`;

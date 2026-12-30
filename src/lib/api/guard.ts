@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { Tool } from "../access";
 import { supabaseConfigured } from "../supabase/config";
 import { supabaseServer } from "../supabase/server";
 
@@ -7,15 +8,23 @@ import { supabaseServer } from "../supabase/server";
  * when the request can't go on.
  */
 
-/** The signed-in user; with ALLOWED_USER_ID set, only that user. */
-export async function requireUser(): Promise<{ id: string } | Response> {
+/** The signed-in user, if their profile has `tool` (lib/access.ts). */
+export async function requireUser(tool: Tool): Promise<{ id: string } | Response> {
   if (!supabaseConfigured) return Response.json({ error: "AI needs the Supabase login (demo mode)." }, { status: 503 });
-  const { data } = await (await supabaseServer()).auth.getClaims();
+  const supabase = await supabaseServer();
+  const { data } = await supabase.auth.getClaims();
   const id = data?.claims.sub;
   if (!id) return Response.json({ error: "Your session has ended. Log in again." }, { status: 401 });
-  const allowed = process.env.ALLOWED_USER_ID;
-  if (allowed && id !== allowed) return Response.json({ error: "Not allowed." }, { status: 403 });
+  const { data: profile } = await supabase.from("profiles").select("tools").eq("user_id", id).maybeSingle();
+  if (!profile?.tools.includes(tool)) return Response.json({ error: "Not allowed." }, { status: 403 });
   return { id };
+}
+
+/** For routes that email DIGEST_TO_EMAIL (the owner's inbox): a Response unless `id` is the owner. */
+export function ownerOnly(id: string, owner = process.env.ALLOWED_USER_ID): Response | null {
+  if (!owner) return Response.json({ error: "Set ALLOWED_USER_ID to your own user id first." }, { status: 503 });
+  if (id !== owner) return Response.json({ error: "Test emails only go to the Portal owner’s inbox for now." }, { status: 403 });
+  return null;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;

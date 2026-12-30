@@ -81,6 +81,6 @@ describe("sendEmail", () => {
   it("needs a key and a recipient", async () => {
     const message = { subject: "s", html: "h", text: "t" };
     expect(await sendEmail(message, { apiKey: "", to: "me@example.com" })).toEqual({ ok: false, error: "RESEND_API_KEY isn’t set." });
-    expect(await sendEmail(message, { apiKey: "re_test", to: "" })).toEqual({ ok: false, error: "DIGEST_TO_EMAIL isn’t set." });
+    expect(await sendEmail(message, { apiKey: "re_test", to: "" })).toEqual({ ok: false, error: "No address to send to (for the owner, set DIGEST_TO_EMAIL)." });
   });
 });

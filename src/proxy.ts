@@ -4,9 +4,10 @@ import { supabaseConfigured } from "./lib/supabase/config";
 import { updateSession } from "./lib/supabase/proxy";
 
 /**
- * Auth gate: every route except /login needs a session, and /login sends
- * signed-in users home. The session is Supabase's when it's configured,
- * otherwise demo mode's mock cookie.
+ * Auth gate: every route except /login and /signup needs a session, and
+ * those two send signed-in users home. The session is Supabase's when it's
+ * configured, otherwise demo mode's mock cookie. Which tools a user may open
+ * is checked in the page (components/shell/tool-gate.tsx).
  */
 export async function proxy(request: NextRequest) {
   const { response, signedIn } = supabaseConfigured
@@ -14,7 +15,7 @@ export async function proxy(request: NextRequest) {
     : { response: NextResponse.next(), signedIn: request.cookies.has(SESSION_COOKIE) };
   const { pathname, search } = request.nextUrl;
 
-  if (pathname === "/login") {
+  if (pathname === "/login" || pathname === "/signup") {
     return signedIn ? redirect(new URL("/", request.url), response) : response;
   }
 

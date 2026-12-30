@@ -15,6 +15,7 @@ import { useExpenseBook } from "@/lib/data/expense-book";
 import { setSubgoalDone, useGoals } from "@/lib/data/goals";
 import { useJobBoard } from "@/lib/data/job-board";
 import { useJournal } from "@/lib/data/journal";
+import { useProfile } from "@/lib/data/profile";
 import { useReminders } from "@/lib/data/reminders";
 import { useNow, usePortalData, useToday } from "@/lib/data/store";
 import { computeMonthStats, sumAmounts } from "@/lib/expense-stats";
@@ -32,8 +33,14 @@ function greeting(hour: number) {
   return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
+/** "Good evening, Name", or just "Good evening" without a name. */
+function hello(name: string) {
+  return [greeting(hourInManila()), name].filter(Boolean).join(", ");
+}
+
 export function HomeView() {
   const portal = usePortalData();
+  const { profile } = useProfile();
   const { book, error } = useExpenseBook();
   const { goals: goalRows, error: goalsError } = useGoals();
   const { entries, error: journalError } = useJournal();
@@ -42,11 +49,11 @@ export function HomeView() {
   const { board } = useJobBoard();
   const { reminders } = useReminders();
   const waiting = (!book && !error) || (!goalRows && !goalsError) || (!entries && !journalError);
-  if (!portal || !today || !now || waiting) return <PageSkeleton cards={4} label="Loading your dashboard" />;
+  if (!portal || !profile || !today || !now || waiting) return <PageSkeleton cards={4} label="Loading your dashboard" />;
   if (!book) {
     return (
       <>
-        <PageHeader kicker={longDate(today)} title={`${greeting(hourInManila())}, ${portal.profile.name}`} />
+        <PageHeader kicker={longDate(today)} title={hello(profile.name)} />
         <p role="alert" className="m-0 rounded-[12px] bg-warn-soft px-4 py-3 text-sm text-warn-ink">
           {error}
         </p>
@@ -56,6 +63,9 @@ export function HomeView() {
   // Goals or the journal failing to load only blanks their own panels (and says so below the header).
   const data = { ...portal, ...book, goals: goalRows ?? [], journal: entries ?? [] };
   const loadErrors = [goalsError, journalError].filter(Boolean);
+  // Home only shows the job agent and the digest to people who have them.
+  const hasJobs = profile.tools.includes("jobs");
+  const hasDigest = profile.tools.includes("digest");
 
   const { year, month } = parseISODate(today);
   const stats = computeMonthStats({
@@ -86,11 +96,13 @@ export function HomeView() {
     <>
       <PageHeader
         kicker={longDate(today)}
-        title={`${greeting(hourInManila())}, ${data.profile.name}`}
+        title={hello(profile.name)}
         actions={
-          <Link href="/digest" className={buttonClasses()}>
-            Preview weekly digest
-          </Link>
+          hasDigest ? (
+            <Link href="/digest" className={buttonClasses()}>
+              Preview weekly digest
+            </Link>
+          ) : undefined
         }
       />
 
@@ -136,17 +148,19 @@ export function HomeView() {
             <span className="text-[13px] text-muted">No goals set yet</span>
           )}
         </SummaryCard>
-        <SummaryCard href="/jobs" label="Job agent" value={board ? `${counts.new} new` : "…"}>
-          {health ? (
-            <span className={`text-[13px] ${health.state === "active" || health.state === "waiting" ? "text-muted" : "text-warn-ink"}`}>
-              {health.state === "active" && health.lastRun
-                ? `last run ${dayAndTime(health.lastRun.ran_at, today)}`
-                : `bot: ${agentStatusTitle(health.state).toLowerCase()}`}
-            </span>
-          ) : (
-            <span className="text-[13px] text-muted">Loading matches…</span>
-          )}
-        </SummaryCard>
+        {hasJobs ? (
+          <SummaryCard href="/jobs" label="Job agent" value={board ? `${counts.new} new` : "…"}>
+            {health ? (
+              <span className={`text-[13px] ${health.state === "active" || health.state === "waiting" ? "text-muted" : "text-warn-ink"}`}>
+                {health.state === "active" && health.lastRun
+                  ? `last run ${dayAndTime(health.lastRun.ran_at, today)}`
+                  : `bot: ${agentStatusTitle(health.state).toLowerCase()}`}
+              </span>
+            ) : (
+              <span className="text-[13px] text-muted">Loading matches…</span>
+            )}
+          </SummaryCard>
+        ) : null}
         <SummaryCard href={wroteToday ? "/journal" : "/journal#entry"} label="Journal" value={`${streak} day${streak === 1 ? "" : "s"}`}>
           <span className={`text-[13px] ${wroteToday ? "text-muted" : "font-semibold text-warn-ink"}`}>
             {wroteToday ? "Today’s entry is written" : "Write today’s entry →"}
@@ -160,40 +174,42 @@ export function HomeView() {
         <div className="flex min-w-0 flex-col gap-4">
           <UpNext goals={goalsForYear(data.goals, year)} />
 
-          <Panel title="Top job matches" aside={<Link href="/jobs" className="text-sm font-semibold">All {counts.new} →</Link>} gap="gap-1">
-            {counts.new > 0 ? (
-              <ul className="m-0 list-none p-0">
-                {topMatches(jobs, 3).map((j, i, list) => (
-                  <li key={j.id} className={`flex items-center justify-between gap-3 py-3 ${i < list.length - 1 ? "border-b border-divider" : ""}`}>
-                    <div className="min-w-0">
-                      <a href={j.url} target="_blank" rel="noreferrer" className="m-0 block truncate text-sm font-medium text-ink no-underline hover:underline">
-                        {j.title}
-                      </a>
-                      <p className="mt-0.5 mb-0 truncate text-[13px] text-muted">{[j.company, j.hq, j.location].filter(Boolean).join(" · ")}</p>
-                    </div>
-                    <Badge mono>{j.match_pct}%</Badge>
-                  </li>
-                ))}
-              </ul>
-            ) : board ? (
-              <p className="m-0 py-2 text-sm text-muted">
-                No new matches.
-                {health?.lastRun
-                  ? ` The last run (${dayAndTime(health.lastRun.ran_at, today)}) screened ${health.lastRun.candidates} job${health.lastRun.candidates === 1 ? "" : "s"} and none made the cut.`
-                  : ""}
-              </p>
-            ) : (
-              <p className="m-0 py-2 text-sm text-muted">Loading matches…</p>
-            )}
-            {pipeline.length ? <p className="m-0 pt-2 text-[13px] text-muted">In your pipeline: {pipeline.join(" · ")}</p> : null}
-          </Panel>
+          {hasJobs ? (
+            <Panel title="Top job matches" aside={<Link href="/jobs" className="text-sm font-semibold">All {counts.new} →</Link>} gap="gap-1">
+              {counts.new > 0 ? (
+                <ul className="m-0 list-none p-0">
+                  {topMatches(jobs, 3).map((j, i, list) => (
+                    <li key={j.id} className={`flex items-center justify-between gap-3 py-3 ${i < list.length - 1 ? "border-b border-divider" : ""}`}>
+                      <div className="min-w-0">
+                        <a href={j.url} target="_blank" rel="noreferrer" className="m-0 block truncate text-sm font-medium text-ink no-underline hover:underline">
+                          {j.title}
+                        </a>
+                        <p className="mt-0.5 mb-0 truncate text-[13px] text-muted">{[j.company, j.hq, j.location].filter(Boolean).join(" · ")}</p>
+                      </div>
+                      <Badge mono>{j.match_pct}%</Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : board ? (
+                <p className="m-0 py-2 text-sm text-muted">
+                  No new matches.
+                  {health?.lastRun
+                    ? ` The last run (${dayAndTime(health.lastRun.ran_at, today)}) screened ${health.lastRun.candidates} job${health.lastRun.candidates === 1 ? "" : "s"} and none made the cut.`
+                    : ""}
+                </p>
+              ) : (
+                <p className="m-0 py-2 text-sm text-muted">Loading matches…</p>
+              )}
+              {pipeline.length ? <p className="m-0 pt-2 text-[13px] text-muted">In your pipeline: {pipeline.join(" · ")}</p> : null}
+            </Panel>
+          ) : null}
 
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
           {reminders ? <DueReminders reminders={reminders} today={today} /> : null}
 
-          <Panel title="This week so far" aside={<span className="text-[13px] text-muted">Digest sends Sunday, 8:00 PM</span>}>
+          <Panel title="This week so far" aside={hasDigest ? <span className="text-[13px] text-muted">Digest sends Sunday, 8:00 PM</span> : undefined}>
             <div className="flex flex-col gap-2">
               <Eyebrow>Wins</Eyebrow>
               {wins.length ? (

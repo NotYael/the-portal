@@ -405,6 +405,33 @@ export type Database = {
         }
         Relationships: []
       }
+      invites: {
+        Row: {
+          code: string
+          created_at: string
+          email: string
+          note: string
+          tools: string[]
+          used_at: string | null
+        }
+        Insert: {
+          code?: string
+          created_at?: string
+          email: string
+          note?: string
+          tools: string[]
+          used_at?: string | null
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          email?: string
+          note?: string
+          tools?: string[]
+          used_at?: string | null
+        }
+        Relationships: []
+      }
       job_matches: {
         Row: {
           company: string
@@ -517,6 +544,7 @@ export type Database = {
           created_at: string
           display_name: string
           journal_ai_summary_enabled: boolean
+          tools: string[]
           updated_at: string
           user_id: string
         }
@@ -524,6 +552,7 @@ export type Database = {
           created_at?: string
           display_name?: string
           journal_ai_summary_enabled?: boolean
+          tools?: string[]
           updated_at?: string
           user_id?: string
         }
@@ -531,6 +560,7 @@ export type Database = {
           created_at?: string
           display_name?: string
           journal_ai_summary_enabled?: boolean
+          tools?: string[]
           updated_at?: string
           user_id?: string
         }

@@ -1,11 +1,12 @@
 /**
- * The weekly digest as an email: the same sections as the in-app preview
- * (features/digest/digest-email.tsx), as plain HTML with inline styles,
+ * The weekly emails: the full digest (the same sections as the in-app preview
+ * in features/digest/digest-email.tsx), the money digest and the jobs list, as plain HTML with inline styles,
  * because email clients drop stylesheets and CSS variables. Colors are the
  * light palette from styles/tokens.css.
  */
 import { z } from "zod";
 import type { DigestData } from "../digest";
+import type { JobsDigest, MoneyDigest } from "../digest-kinds";
 import { peso } from "../format";
 
 /** What the /digest page sends to the test route: a DigestData it built. */
@@ -72,6 +73,25 @@ function stat(label: string, value: string, detail: string, detailColor: string)
 </td>`;
 }
 
+/** The page around every weekly email: dark header, the sections, then the "Open The Portal" button. */
+function frame(subject: string, title: string, range: string, sections: string[], appUrl: string) {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(subject)}</title></head>
+<body style="margin:0;padding:24px 12px;background:${C.bg};font-family:${FONT};color:${C.ink};">
+<div style="max-width:640px;margin:0 auto;background:${C.surface};border-radius:16px;overflow:hidden;">
+<div style="padding:32px 36px;background:${C.panel};color:#ffffff;">
+<p style="margin:0 0 8px;font-size:15px;font-weight:700;color:${C.panelMuted};">The Portal · Weekly digest</p>
+<h2 style="margin:0;font-size:30px;line-height:1.2;font-weight:700;">${escapeHtml(title)}</h2>
+<p style="margin:8px 0 0;font-size:15px;color:#d5d9e0;">${escapeHtml(range)}</p>
+</div>
+${sections.join("\n")}
+<div style="padding:28px 36px 32px;">
+<a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:14px 20px;border-radius:10px;background:${C.accent};color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;">Open The Portal</a>
+</div>
+</div>
+</body></html>`;
+}
+
 /** Subject, HTML and plain-text bodies for the digest. `appUrl` is where "Open The Portal" points. */
 export function digestEmail(digest: DigestData, appUrl: string, { test = false } = {}) {
   const { expenses, goals, jobs, reminders } = digest;
@@ -109,25 +129,19 @@ export function digestEmail(digest: DigestData, appUrl: string, { test = false }
       )
     : "";
 
-  const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(subject)}</title></head>
-<body style="margin:0;padding:24px 12px;background:${C.bg};font-family:${FONT};color:${C.ink};">
-<div style="max-width:640px;margin:0 auto;background:${C.surface};border-radius:16px;overflow:hidden;">
-<div style="padding:32px 36px;background:${C.panel};color:#ffffff;">
-<p style="margin:0 0 8px;font-size:15px;font-weight:700;color:${C.panelMuted};">The Portal · Weekly digest</p>
-<h2 style="margin:0;font-size:30px;line-height:1.2;font-weight:700;">${escapeHtml(greeting)}</h2>
-<p style="margin:8px 0 0;font-size:15px;color:#d5d9e0;">${escapeHtml(digest.rangeLabel)}</p>
-</div>
-${list("Wins this week", C.accentInk, digest.wins, "No wins logged yet — tag a journal entry as Win.")}
-${list("Targets for next week", C.warnInk, digest.targets, "No targets yet — tag a journal entry as Target.")}
-${reminderSection}
-${section(`<table role="presentation" style="border-collapse:collapse;width:100%;"><tr>${stats}</tr></table>`)}
-${section(heading("Summary", C.muted) + `<p style="margin:0;font-size:15px;line-height:1.6;">${escapeHtml(digest.note)}</p>`)}
-<div style="padding:28px 36px 32px;">
-<a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:14px 20px;border-radius:10px;background:${C.accent};color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;">Open The Portal</a>
-</div>
-</div>
-</body></html>`;
+  const html = frame(
+    subject,
+    greeting,
+    digest.rangeLabel,
+    [
+      list("Wins this week", C.accentInk, digest.wins, "No wins logged yet — tag a journal entry as Win."),
+      list("Targets for next week", C.warnInk, digest.targets, "No targets yet — tag a journal entry as Target."),
+      reminderSection,
+      section(`<table role="presentation" style="border-collapse:collapse;width:100%;"><tr>${stats}</tr></table>`),
+      section(heading("Summary", C.muted) + `<p style="margin:0;font-size:15px;line-height:1.6;">${escapeHtml(digest.note)}</p>`),
+    ],
+    appUrl,
+  );
 
   const lines = [
     greeting,
@@ -150,4 +164,111 @@ ${section(heading("Summary", C.muted) + `<p style="margin:0;font-size:15px;line-
   ];
 
   return { subject, html, text: lines.join("\n") };
+}
+
+function bullets(items: string[]) {
+  return `<ul style="margin:0;padding-left:20px;">${items.map((t) => `<li style="margin:0 0 10px;font-size:15px;line-height:1.5;">${t}</li>`).join("")}</ul>`;
+}
+
+const muted = (text: string) => `<span style="color:${C.muted};">${escapeHtml(text)}</span>`;
+
+/** The money person's email (lib/digest-kinds.ts → buildMoneyDigest). */
+export function moneyEmail(digest: MoneyDigest, appUrl: string) {
+  const { month } = digest;
+  const title = `Your week in money${digest.name ? `, ${digest.name}` : ""}.`;
+  const change = `${peso(Math.abs(digest.diff))} ${digest.diff <= 0 ? "less" : "more"} than last week`;
+  const budget = month.usedPct === null ? "no budget set" : `${month.usedPct}% of ${peso(month.budget)}`;
+
+  const html = frame(
+    digest.subject,
+    title,
+    digest.rangeLabel,
+    [
+      section(
+        `<table role="presentation" style="border-collapse:collapse;width:100%;"><tr>${stat("Spent this week", peso(digest.thisWeek), change, digest.diff <= 0 ? C.accentInk : C.warnInk)}${stat(`${month.label} so far`, peso(month.spent), budget, month.usedPct !== null && month.usedPct > 100 ? C.warnInk : C.muted)}</tr></table>`,
+      ),
+      section(
+        heading("Where it went", C.muted) +
+          (digest.categories.length
+            ? bullets(digest.categories.map((c) => `${escapeHtml(c.label)} ${muted(`· ${peso(c.amount)}`)}`))
+            : `<p style="margin:0;font-size:15px;color:${C.muted};">Nothing logged this week.</p>`),
+      ),
+      digest.biggest.length
+        ? section(
+            heading("Biggest expenses", C.muted) +
+              bullets(digest.biggest.map((e) => `${escapeHtml(e.description)} ${muted(`· ${e.category}, ${e.date} · ${peso(e.amount)}`)}`)),
+          )
+        : "",
+      digest.overBudget.length
+        ? section(
+            heading(`Over budget in ${month.label}`, C.warnInk) +
+              bullets(digest.overBudget.map((c) => `${escapeHtml(c.label)} ${muted(`· ${peso(c.spent)} of ${peso(c.budget)}`)}`)),
+          )
+        : "",
+      section(heading("Summary", C.muted) + `<p style="margin:0;font-size:15px;line-height:1.6;">${escapeHtml(digest.note)}</p>`),
+    ],
+    appUrl,
+  );
+
+  const lines = [
+    title,
+    digest.rangeLabel,
+    "",
+    `Spent this week: ${peso(digest.thisWeek)} (${change})`,
+    `${month.label} so far: ${peso(month.spent)} (${budget})`,
+    "",
+    "WHERE IT WENT",
+    ...(digest.categories.length ? digest.categories.map((c) => `- ${c.label}: ${peso(c.amount)}`) : ["Nothing logged this week."]),
+    ...(digest.biggest.length ? ["", "BIGGEST EXPENSES", ...digest.biggest.map((e) => `- ${e.description} (${e.category}, ${e.date}): ${peso(e.amount)}`)] : []),
+    ...(digest.overBudget.length ? ["", `OVER BUDGET IN ${month.label.toUpperCase()}`, ...digest.overBudget.map((c) => `- ${c.label}: ${peso(c.spent)} of ${peso(c.budget)}`)] : []),
+    "",
+    digest.note,
+    "",
+    `Open The Portal: ${appUrl}`,
+  ];
+  return { subject: digest.subject, html, text: lines.join("\n") };
+}
+
+/** The jobs-only person's email: every job found since their last digest (lib/digest-kinds.ts → buildJobsDigest). */
+export function jobsEmail(digest: JobsDigest, appUrl: string) {
+  const n = digest.total;
+  const title = n
+    ? `${n} new job match${n === 1 ? "" : "es"}${digest.name ? `, ${digest.name}` : ""}.`
+    : `No new matches this week${digest.name ? `, ${digest.name}` : ""}.`;
+  const more = n > digest.jobs.length ? `…and ${n - digest.jobs.length} more in The Portal.` : "";
+  const detail = (j: JobsDigest["jobs"][number]) => [j.company, j.location, j.salary].filter(Boolean).join(" · ");
+
+  // Board links only: a URL that isn't http(s) stays plain text.
+  const titleOf = (j: JobsDigest["jobs"][number]) =>
+    /^https?:\/\//i.test(j.url)
+      ? `<a href="${escapeHtml(j.url)}" style="color:${C.accentInk};font-weight:600;">${escapeHtml(j.title)}</a>`
+      : `<strong>${escapeHtml(j.title)}</strong>`;
+  const items = digest.jobs.map(
+    (j) =>
+      `${titleOf(j)} <span style="font-family:${MONO};">${j.match}%</span><br>${muted(detail(j))}${j.reason ? `<br><span style="font-size:14px;">${escapeHtml(j.reason)}</span>` : ""}`,
+  );
+  const html = frame(
+    digest.subject,
+    title,
+    digest.rangeLabel,
+    [
+      section(
+        heading("Found since your last digest", C.muted) +
+          (n
+            ? bullets(items) + (more ? `<p style="margin:0;font-size:15px;color:${C.muted};">${escapeHtml(more)}</p>` : "")
+            : `<p style="margin:0;font-size:15px;color:${C.muted};">The job agent found nothing new that made the cut.</p>`),
+      ),
+    ],
+    appUrl,
+  );
+
+  const lines = [
+    title,
+    digest.rangeLabel,
+    "",
+    ...(n ? digest.jobs.flatMap((j) => [`${j.match}% · ${j.title}`, `  ${detail(j)}`, ...(j.reason ? [`  ${j.reason}`] : []), `  ${j.url}`, ""]) : ["The job agent found nothing new that made the cut.", ""]),
+    ...(more ? [more, ""] : []),
+    `Open The Portal: ${appUrl}`,
+  ];
+  return { subject: digest.subject, html, text: lines.join("\n") };
 }

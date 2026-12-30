@@ -11,12 +11,14 @@ import { useExpenseBook } from "@/lib/data/expense-book";
 import { useGoals } from "@/lib/data/goals";
 import { useJobBoard } from "@/lib/data/job-board";
 import { useJournal } from "@/lib/data/journal";
+import { useProfile } from "@/lib/data/profile";
 import { useReminders } from "@/lib/data/reminders";
 import { usePortalData, useToday } from "@/lib/data/store";
 import { DigestEmail } from "./digest-email";
 
 export function DigestView() {
   const portal = usePortalData();
+  const { profile } = useProfile();
   const { book, error: bookError } = useExpenseBook();
   const { goals, error: goalsError } = useGoals();
   const { entries, error: journalError } = useJournal();
@@ -30,7 +32,7 @@ export function DigestView() {
   const jobs = board?.jobs ?? (error ? [] : null);
   const reminders = reminderRows ?? (remindersError ? [] : null);
   const waiting = (!book && !bookError) || (!goals && !goalsError) || (!entries && !journalError);
-  if (!portal || !today || !jobs || !reminders || waiting) return <PageSkeleton cards={3} label="Loading digest" />;
+  if (!portal || !profile || !today || !jobs || !reminders || waiting) return <PageSkeleton cards={3} label="Loading digest" />;
   // Expenses, goals and wins are the digest itself, so without them there's nothing to preview or send.
   if (!book || !goals || !entries) {
     return (
@@ -42,7 +44,7 @@ export function DigestView() {
       </>
     );
   }
-  const data = { ...portal, ...book, goals, journal: entries };
+  const data = { ...portal, ...book, goals, journal: entries, profile: { name: profile.name, email: "" } };
 
   const digest = buildDigest({ ...data, jobs }, today, reminders);
 

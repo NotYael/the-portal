@@ -18,12 +18,21 @@ import {
 import { fetchAllPages } from "./data/fetch-all";
 import { addDays, startOfWeek } from "./dates";
 import type { DigestSource } from "./digest-cron";
+import type { DigestKind } from "./digest-kinds";
 import type { SupabaseAdmin } from "./supabase/admin";
 import type { BudgetHistoryRow, Category, Expense, ExpenseSettings, ISODate, JobMatch, JournalEntry, Reminder } from "./types";
 
-export async function loadDigestSource(supabase: SupabaseAdmin, userId: string, today: ISODate): Promise<DigestSource | null> {
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+export async function loadDigestSource(
+  supabase: SupabaseAdmin,
+  userId: string,
+  today: ISODate,
+  kind: DigestKind,
+  now = Date.now(),
+): Promise<DigestSource | null> {
   // Every expense, not just this month's: rollover budgets look back at earlier months.
-  const [expenses, categories, settings, history, goals, journal, jobs, reminders, profile] = await Promise.all([
+  const [expenses, categories, settings, history, goals, journal, jobs, reminders, profile, lastSent] = await Promise.all([
     fetchAllPages((from, to) =>
       supabase.from("expenses").select(EXPENSE_COLUMNS).eq("user_id", userId).order("spent_on").order("id").range(from, to),
     ),
@@ -39,15 +48,40 @@ export async function loadDigestSource(supabase: SupabaseAdmin, userId: string, 
       .gte("entry_date", addDays(startOfWeek(today), -7))
       .order("entry_date")
       .order("id"),
-    supabase.from("job_matches").select(JOB_COLUMNS).eq("user_id", userId).neq("status", "dismissed").order("match_pct", { ascending: false }),
+    // Every page: a jobs-only user who never dismisses passes 1,000 matches within months.
+    fetchAllPages((from, to) =>
+      supabase
+        .from("job_matches")
+        .select(JOB_COLUMNS)
+        .eq("user_id", userId)
+        .neq("status", "dismissed")
+        .order("match_pct", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
     supabase.from("reminders").select(REMINDER_COLUMNS).eq("user_id", userId).order("due_on"),
     supabase.from("profiles").select("display_name, journal_ai_summary_enabled").eq("user_id", userId).maybeSingle(),
+    // The previous digest that went out (this week's own claim has no sent_at yet). Its created_at is
+    // the database's clock, like found_at, and it's stamped before that run loaded its jobs, so a job
+    // saved mid-send shows up next week instead of never.
+    supabase
+      .from("digest_runs")
+      .select("created_at")
+      .eq("user_id", userId)
+      .eq("is_test", false)
+      .not("sent_at", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
-  const failed = [categories, settings, history, goals, journal, jobs, reminders, profile].some((r) => r.error);
-  if (!expenses || failed || !settings.data) return null;
+  const failed = [categories, settings, history, goals, journal, reminders, profile, lastSent].some((r) => r.error);
+  if (!expenses || !jobs || failed || !settings.data) return null;
 
   // The columns' check constraints guarantee the narrower types.
   return {
+    kind,
+    // No digest yet: the last seven days.
+    jobsSince: lastSent.data?.created_at ?? new Date(now - WEEK_MS).toISOString(),
     state: {
       version: 3,
       seededOn: today,
@@ -57,7 +91,7 @@ export async function loadDigestSource(supabase: SupabaseAdmin, userId: string, 
       settings: settings.data as ExpenseSettings,
       budgetHistory: history.data as BudgetHistoryRow[],
       goals: (goals.data as unknown as GoalRow[]).map(toGoal),
-      jobs: jobs.data as JobMatch[],
+      jobs: jobs as JobMatch[],
       agentRuns: [],
       journal: journal.data as JournalEntry[],
     },
