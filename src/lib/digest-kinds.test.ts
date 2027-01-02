@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { seedPortal } from "./data/seed";
 import { buildJobsDigest, buildMoneyDigest, digestKind, JOBS_EMAIL_MAX } from "./digest-kinds";
 import { jobsEmail, moneyEmail } from "./email/digest-email";
+import { moneyAiData } from "./ai/digest-ai";
 import type { JobMatch } from "./types";
 
 // Sunday 22 Nov 2026; its week starts Monday 16 Nov.
@@ -71,6 +72,15 @@ describe("focused emails", () => {
     expect(html).not.toContain("Biggest expenses");
     expect(html).not.toContain("Over budget in");
     expect(text).toContain("Spent this week:");
+  });
+
+  it("shows balances only to someone who tracks money, and never sends them to Gemini", () => {
+    const seed = seedPortal(SUNDAY);
+    expect(buildMoneyDigest(seed, SUNDAY).balances).toBeNull();
+    const tracking = buildMoneyDigest({ ...seed, profile: { ...seed.profile, money_tracking: true } }, SUNDAY);
+    expect(tracking.balances?.accounts.map((a) => a.name)).toEqual(["GCash", "Card", "Cash", "Bank"]);
+    expect(moneyEmail(tracking, "https://portal.example").html).toContain("Balances · ");
+    expect(JSON.stringify(moneyAiData(tracking))).not.toMatch(/balance|GCash/i);
   });
 
   it("links only http(s) job URLs", () => {

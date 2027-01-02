@@ -12,6 +12,7 @@ import { monthKeyOf, parseISODate } from "./dates";
 import { rangeLabel } from "./digest";
 import { budgetRowForMonth, categoryBudgetUsage, categoryTotals, computeMonthStats, paceSummary, topExpenses } from "./expense-stats";
 import { MONTHS_LONG, peso, shortDate } from "./format";
+import { digestBalances, type DigestBalances } from "./money";
 import { weekSpending } from "./portal-summary";
 import type { ISODate, JobMatch } from "./types";
 
@@ -41,6 +42,8 @@ export interface MoneyDigest {
   month: { label: string; spent: number; budget: number; usedPct: number | null; projected: number };
   /** Categories over their budget this month so far. */
   overBudget: { label: string; spent: number; budget: number }[];
+  /** With money tracking on: every account's balance (not sent to Gemini). */
+  balances: DigestBalances | null;
   note: string;
   subject: string;
 }
@@ -85,6 +88,7 @@ export function buildMoneyDigest(state: PortalState, today: ISODate): MoneyDiges
       projected: stats.projected,
     },
     overBudget,
+    balances: digestBalances(state),
     note: [
       `You spent ${peso(spend.thisWeek)} this week, ${change}.`,
       paceSummary(stats),

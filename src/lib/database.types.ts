@@ -616,7 +616,7 @@ export type Database = {
           id: string
           moved_on: string
           note: string
-          to_account_id: string
+          to_account_id: string | null
           user_id: string
         }
         ComputedFields: never
@@ -627,7 +627,7 @@ export type Database = {
           id?: string
           moved_on?: string
           note?: string
-          to_account_id: string
+          to_account_id?: string | null
           user_id?: string
         }
         Update: {
@@ -637,7 +637,7 @@ export type Database = {
           id?: string
           moved_on?: string
           note?: string
-          to_account_id?: string
+          to_account_id?: string | null
           user_id?: string
         }
         Relationships: [

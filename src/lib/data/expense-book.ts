@@ -29,6 +29,7 @@ import {
   addMove as addMockMove,
   deleteMove as deleteMockMove,
   updateAccount as updateMockAccount,
+  updateMove as updateMockMove,
   deleteExpense as deleteMockExpense,
   saveExpenseSettings as saveMockSettings,
   updateExpense as updateMockExpense,
@@ -257,6 +258,18 @@ export async function addMove(move: NewMoneyMove): Promise<boolean> {
   const { data, error } = await supabaseBrowser().from("money_moves").insert(move).select(MOVE_COLUMNS).single();
   if (error) return false;
   patchBook((b) => ({ ...b, moves: [...b.moves, data] }));
+  return true;
+}
+
+/** Saves changes to one deposit, transfer or correction; false if saving failed. */
+export async function updateMove(id: string, patch: NewMoneyMove): Promise<boolean> {
+  if (!supabaseConfigured) {
+    updateMockMove(id, patch);
+    return true;
+  }
+  const { data, error } = await supabaseBrowser().from("money_moves").update(patch).eq("id", id).select(MOVE_COLUMNS).single();
+  if (error) return false;
+  patchBook((b) => ({ ...b, moves: b.moves.map((m) => (m.id === id ? data : m)) }));
   return true;
 }
 

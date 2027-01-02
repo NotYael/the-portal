@@ -8,6 +8,7 @@ import type { PortalState } from "./data/portal-state";
 import { addDays, monthKeyOf, parseISODate, weekdayMon0 } from "./dates";
 import { computeMonthStats } from "./expense-stats";
 import { MONTHS_LONG, MONTHS_SHORT, WEEKDAYS_SHORT, peso, shortDate } from "./format";
+import { digestBalances, type DigestBalances } from "./money";
 import { entriesThisWeek, goalSummary, jobCounts, topMatches, weekSpending } from "./portal-summary";
 import { digestReminders } from "./reminders";
 import type { ISODate, Reminder } from "./types";
@@ -26,6 +27,8 @@ export interface DigestData {
     monthUsedPct: number | null;
     topCategory: string | null;
   } | null;
+  /** With money tracking on (and expenses in the digest): every account's balance. */
+  balances: DigestBalances | null;
   goals: { onTrack: number; total: number; behind: string[] };
   jobs: { fresh: number; topMatch: number | null };
   /** Open reminders that are overdue or due by the Sunday after this digest. */
@@ -102,6 +105,7 @@ export function buildDigest(state: PortalState, today: ISODate, reminders: Remin
     wins,
     targets,
     expenses,
+    balances: state.settings.include_in_digest ? digestBalances(state) : null,
     goals: { onTrack: goals.onTrack, total: goals.total, behind },
     jobs: { fresh: counts.new, topMatch: top?.match_pct ?? null },
     reminders: due,

@@ -11,6 +11,7 @@ const digest: DigestData = {
   wins: ["Shipped <reminders>"],
   targets: [],
   expenses: { thisWeek: 4200, lastWeek: 5000, diff: -800, monthUsedPct: 61, topCategory: "Food" },
+  balances: null,
   goals: { onTrack: 2, total: 3, behind: ["Health"] },
   jobs: { fresh: 4, topMatch: 91 },
   reminders: [
@@ -41,6 +42,17 @@ describe("digestEmail", () => {
     expect(html).not.toContain("Reminders for the week ahead");
     expect(html).not.toContain("Spent this week");
     expect(text).not.toContain("REMINDERS");
+  });
+
+  it("lists balances for someone who tracks money, in both bodies", () => {
+    const balances = { total: 12_500, accounts: [{ name: "BDO <savings>", balance: 15_000 }, { name: "Card", balance: -2_500 }] };
+    const { html, text } = digestEmail({ ...digest, balances }, "https://portal.example");
+    expect(html).toContain("Balances · ₱12,500");
+    expect(html).toContain("BDO &lt;savings&gt;");
+    expect(text).toContain("BALANCES (₱12,500)");
+    expect(text).toContain("- Card: −₱2,500");
+    expect(digestEmail(digest, "https://portal.example").html).not.toContain("Balances");
+    expect(digestDataSchema.safeParse({ ...digest, balances }).success).toBe(true);
   });
 
   it("validates what the page sends", () => {

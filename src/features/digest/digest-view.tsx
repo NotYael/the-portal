@@ -44,7 +44,7 @@ export function DigestView() {
       </>
     );
   }
-  const data = { ...portal, ...book, goals, journal: entries, profile: { name: profile.name, email: "" } };
+  const data = { ...portal, ...book, goals, journal: entries, profile: { name: profile.name, email: "", money_tracking: profile.moneyTracking } };
 
   const digest = buildDigest({ ...data, jobs }, today, reminders);
 

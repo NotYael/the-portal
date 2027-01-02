@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { DigestData } from "../digest";
 import type { JobsDigest, MoneyDigest } from "../digest-kinds";
 import { peso } from "../format";
+import type { DigestBalances } from "../money";
 
 /** What the /digest page sends to the test route: a DigestData it built. */
 export const digestDataSchema = z.object({
@@ -25,6 +26,9 @@ export const digestDataSchema = z.object({
       monthUsedPct: z.number().nullable(),
       topCategory: z.string().max(60).nullable(),
     })
+    .nullable(),
+  balances: z
+    .object({ total: z.number(), accounts: z.array(z.object({ name: z.string().max(40), balance: z.number() })).max(30) })
     .nullable(),
   goals: z.object({ onTrack: z.number().int(), total: z.number().int(), behind: z.array(z.string().max(40)).max(20) }),
   jobs: z.object({ fresh: z.number().int(), topMatch: z.number().nullable() }),
@@ -72,6 +76,23 @@ function stat(label: string, value: string, detail: string, detailColor: string)
 <p style="margin:2px 0 0;font-size:13px;color:${detailColor};">${escapeHtml(detail)}</p>
 </td>`;
 }
+
+/** Every account's balance, when the person tracks money. */
+function balancesSection(balances: DigestBalances | null) {
+  if (!balances) return "";
+  return section(
+    heading(`Balances · ${peso(balances.total)}`, C.muted) +
+      `<ul style="margin:0;padding-left:20px;">${balances.accounts
+        .map(
+          (a) =>
+            `<li style="margin:0 0 10px;font-size:15px;line-height:1.5;">${escapeHtml(a.name)} <span style="color:${a.balance < 0 ? C.warnInk : C.muted};">· ${peso(a.balance)}</span></li>`,
+        )
+        .join("")}</ul>`,
+  );
+}
+
+const balanceLines = (balances: DigestBalances | null) =>
+  balances ? ["", `BALANCES (${peso(balances.total)})`, ...balances.accounts.map((a) => `- ${a.name}: ${peso(a.balance)}`)] : [];
 
 /** The page around every weekly email: dark header, the sections, then the "Open The Portal" button. */
 function frame(subject: string, title: string, range: string, sections: string[], appUrl: string) {
@@ -138,6 +159,7 @@ export function digestEmail(digest: DigestData, appUrl: string, { test = false }
       list("Targets for next week", C.warnInk, digest.targets, "No targets yet — tag a journal entry as Target."),
       reminderSection,
       section(`<table role="presentation" style="border-collapse:collapse;width:100%;"><tr>${stats}</tr></table>`),
+      balancesSection(digest.balances),
       section(heading("Summary", C.muted) + `<p style="margin:0;font-size:15px;line-height:1.6;">${escapeHtml(digest.note)}</p>`),
     ],
     appUrl,
@@ -157,6 +179,7 @@ export function digestEmail(digest: DigestData, appUrl: string, { test = false }
     ...(expenses ? [`Spent this week: ${peso(expenses.thisWeek)}`] : []),
     `Goals on track: ${goals.onTrack} / ${goals.total}`,
     `Job agent: ${jobs.fresh} new`,
+    ...balanceLines(digest.balances),
     "",
     digest.note,
     "",
@@ -205,6 +228,7 @@ export function moneyEmail(digest: MoneyDigest, appUrl: string) {
               bullets(digest.overBudget.map((c) => `${escapeHtml(c.label)} ${muted(`· ${peso(c.spent)} of ${peso(c.budget)}`)}`)),
           )
         : "",
+      balancesSection(digest.balances),
       section(heading("Summary", C.muted) + `<p style="margin:0;font-size:15px;line-height:1.6;">${escapeHtml(digest.note)}</p>`),
     ],
     appUrl,
@@ -221,6 +245,7 @@ export function moneyEmail(digest: MoneyDigest, appUrl: string) {
     ...(digest.categories.length ? digest.categories.map((c) => `- ${c.label}: ${peso(c.amount)}`) : ["Nothing logged this week."]),
     ...(digest.biggest.length ? ["", "BIGGEST EXPENSES", ...digest.biggest.map((e) => `- ${e.description} (${e.category}, ${e.date}): ${peso(e.amount)}`)] : []),
     ...(digest.overBudget.length ? ["", `OVER BUDGET IN ${month.label.toUpperCase()}`, ...digest.overBudget.map((c) => `- ${c.label}: ${peso(c.spent)} of ${peso(c.budget)}`)] : []),
+    ...balanceLines(digest.balances),
     "",
     digest.note,
     "",

@@ -228,6 +228,10 @@ export function addMove(move: NewMoneyMove) {
   update((s) => ({ ...s, moves: [...s.moves, { ...move, id: crypto.randomUUID(), created_at: now() }] }));
 }
 
+export function updateMove(id: string, patch: NewMoneyMove) {
+  update((s) => ({ ...s, moves: s.moves.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
+}
+
 export function deleteMove(id: string) {
   update((s) => ({ ...s, moves: s.moves.filter((m) => m.id !== id) }));
 }

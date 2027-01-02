@@ -12,7 +12,7 @@ import { addAccount, updateAccount, useExpenseBook } from "@/lib/data/expense-bo
 import { setMoneyTracking, useProfile } from "@/lib/data/profile";
 import { useToday } from "@/lib/data/store";
 import { groupThousands } from "@/lib/format";
-import { activeAccounts } from "@/lib/money";
+import { activeAccounts, reorderAccounts } from "@/lib/money";
 import { MASK } from "@/lib/privacy";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import type { Account, ISODate } from "@/lib/types";
@@ -75,6 +75,12 @@ function MoneySettings({ moneyTracking, today }: { moneyTracking: boolean; today
 
   const active = activeAccounts(book.accounts);
   const archived = book.accounts.filter((a) => a.archived);
+  const nextOrder = Math.max(0, ...book.accounts.map((a) => a.sort_order)) + 1;
+
+  const reorder = async (id: string, step: -1 | 1) => {
+    const saved = await Promise.all(reorderAccounts(book.accounts, id, step).map((c) => updateAccount(c.id, { sort_order: c.sort_order })));
+    if (saved.includes(false)) toast("Couldn’t save the new order. Try again.");
+  };
 
   return (
     <>
@@ -102,9 +108,18 @@ function MoneySettings({ moneyTracking, today }: { moneyTracking: boolean; today
           aside={<span className="text-[13px] text-muted">What “Paid with” lists when you log an expense</span>}
         />
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
-          {active.map((a) => (
+          {active.map((a, i) => (
             <li key={a.id}>
-              <AccountRow account={a} accounts={book.accounts} moneyTracking={moneyTracking} today={today} canArchive={active.length > 1} />
+              <AccountRow
+                account={a}
+                accounts={book.accounts}
+                moneyTracking={moneyTracking}
+                today={today}
+                canArchive={active.length > 1}
+                onMove={(step) => void reorder(a.id, step)}
+                first={i === 0}
+                last={i === active.length - 1}
+              />
             </li>
           ))}
         </ul>
@@ -118,7 +133,7 @@ function MoneySettings({ moneyTracking, today }: { moneyTracking: boolean; today
             <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">Archived ({archived.length})</summary>
             <ul className="m-0 flex list-none flex-col gap-2 p-0">
               {archived.map((a) => (
-                <ArchivedRow key={a.id} account={a} canRestore={active.length < MAX_ACTIVE_ACCOUNTS} />
+                <ArchivedRow key={a.id} account={a} canRestore={active.length < MAX_ACTIVE_ACCOUNTS} sortOrder={nextOrder} />
               ))}
             </ul>
           </details>
@@ -219,12 +234,19 @@ function AccountRow({
   moneyTracking,
   today,
   canArchive,
+  onMove,
+  first,
+  last,
 }: {
   account: Account;
   accounts: Account[];
   moneyTracking: boolean;
   today: ISODate;
   canArchive: boolean;
+  /** Moves this account one place up (-1) or down (1) in "Paid with". */
+  onMove: (step: -1 | 1) => void;
+  first: boolean;
+  last: boolean;
 }) {
   const toast = useToast();
   const saved = toDraft(account);
@@ -258,6 +280,12 @@ function AccountRow({
     <form onSubmit={save} aria-label={account.name} className="flex flex-wrap items-end gap-3 rounded-[12px] bg-bg p-3" noValidate>
       <AccountFields idPrefix={`acc-${account.id}`} draft={draft} errors={errors} moneyTracking={moneyTracking} today={today} onChange={setDraft} />
       <div className="flex gap-2">
+        <Button size="icon" onClick={() => onMove(-1)} disabled={first} aria-label={`Move ${account.name} up`} title="Move up">
+          ↑
+        </Button>
+        <Button size="icon" onClick={() => onMove(1)} disabled={last} aria-label={`Move ${account.name} down`} title="Move down">
+          ↓
+        </Button>
         <Button type="submit" variant="primary" disabled={!dirty || busy}>
           Save
         </Button>
@@ -319,12 +347,13 @@ function NewAccount({ accounts, moneyTracking, today }: { accounts: Account[]; m
   );
 }
 
-function ArchivedRow({ account, canRestore }: { account: Account; canRestore: boolean }) {
+/** `sortOrder`: a restored account goes to the end of the list. */
+function ArchivedRow({ account, canRestore, sortOrder }: { account: Account; canRestore: boolean; sortOrder: number }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const restore = async () => {
     setBusy(true);
-    const ok = await updateAccount(account.id, { archived: false });
+    const ok = await updateAccount(account.id, { archived: false, sort_order: sortOrder });
     setBusy(false);
     toast(ok ? `Restored ${account.name}` : "Couldn’t restore that account. Try again.");
   };

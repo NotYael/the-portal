@@ -1,6 +1,6 @@
 import { isISODate } from "@/lib/dates";
 import { mediumDate, parseAmount } from "@/lib/format";
-import type { Account, ISODate, NewMoneyMove } from "@/lib/types";
+import type { Account, ISODate, MoneyMove, NewMoneyMove } from "@/lib/types";
 import { validateAmount } from "../expenses/expense-draft";
 
 // ---------- accounts ----------
@@ -22,6 +22,16 @@ export const ACCOUNT_COLORS = ["#2F5BFF", "#9B4DCA", "#2E9E5B", "#E0661F", "#D63
 
 const BALANCE = /^-?\s*₱?\s*(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?\s*k?$/i;
 
+/** A balance as typed: "10k", "-2,500.50" or "" (0). Negative is fine, e.g. a credit card. */
+export function parseBalance(raw: string): { value: number | null; error?: string } {
+  const text = raw.trim();
+  if (!text) return { value: 0 };
+  const value = parseAmount(text.replace("-", "")) * (text.startsWith("-") ? -1 : 1);
+  if (!BALANCE.test(text) || !Number.isFinite(value)) return { value: null, error: "Use a number, e.g. 10,000 or -2,500." };
+  if (Math.abs(value) >= 1e10) return { value: null, error: "That amount is too large." };
+  return { value: Math.round(value * 100) / 100 };
+}
+
 /**
  * Checks an account form against the user's other accounts (`others`: every
  * account except this one). Balances may be negative, e.g. a credit card.
@@ -37,22 +47,26 @@ export function validateAccount(
   else if (name.length > 40) errors.name = "Keep it under 40 characters.";
   else if (others.some((a) => a.name.toLowerCase() === name.toLowerCase())) errors.name = "You already have an account with this name.";
   if (!/^#[0-9A-Fa-f]{6}$/.test(draft.color)) errors.color = "Pick a color.";
-  const raw = draft.initial_balance.trim();
-  const balance = raw ? parseAmount(raw.replace("-", "")) * (raw.startsWith("-") ? -1 : 1) : 0;
-  if (raw && (!BALANCE.test(raw) || !Number.isFinite(balance))) errors.initial_balance = "Use a number, e.g. 10,000 or -2,500.";
-  else if (Math.abs(balance) >= 1e10) errors.initial_balance = "That amount is too large.";
+  const balance = parseBalance(draft.initial_balance);
+  if (balance.error) errors.initial_balance = balance.error;
   if (!isISODate(draft.balance_since)) errors.balance_since = "Pick a date.";
   else if (draft.balance_since > today) errors.balance_since = "Pick today or an earlier date.";
-  if (Object.keys(errors).length > 0) return { errors, value: null };
+  if (Object.keys(errors).length > 0 || balance.value === null) return { errors, value: null };
   return {
     errors,
-    value: { name, color: draft.color.toUpperCase(), initial_balance: Math.round(balance * 100) / 100, balance_since: draft.balance_since },
+    value: { name, color: draft.color.toUpperCase(), initial_balance: balance.value, balance_since: draft.balance_since },
   };
 }
 
 // ---------- deposits and transfers ----------
 
-/** Add money (`from` unused) or move it between accounts. */
+/** Money into an account, between two, or out of one (a correction). */
+export type MoveKind = "in" | "transfer" | "out";
+
+export const moveKind = (m: Pick<MoneyMove, "from_account_id" | "to_account_id">): MoveKind =>
+  m.from_account_id === null ? "in" : m.to_account_id === null ? "out" : "transfer";
+
+/** The form's values as typed; `from` / `to` are ignored when the kind doesn't use them. */
 export interface MoveDraft {
   from: string;
   to: string;
@@ -64,35 +78,39 @@ export interface MoveDraft {
 export type MoveErrors = Partial<Record<keyof MoveDraft, string>>;
 
 /**
- * Checks a deposit or transfer. A move dated before an account's balance date
- * wouldn't change that balance, so it's refused rather than silently ignored.
+ * Checks a move. A move dated before an account's balance date wouldn't change
+ * that balance, so it's refused rather than silently ignored. Only active
+ * accounts are allowed, plus `keep` (the accounts a move being edited already uses),
+ * and an edited move may keep its own date (`keepDate`).
  */
 export function validateMove(
   draft: MoveDraft,
-  transfer: boolean,
+  kind: MoveKind,
   accounts: readonly Account[],
   today: ISODate,
+  keep: readonly (string | null)[] = [],
+  keepDate?: ISODate,
 ): { errors: MoveErrors; value: NewMoneyMove | null } {
   const errors: MoveErrors = {};
-  const active = accounts.filter((a) => !a.archived);
-  const to = active.find((a) => a.id === draft.to);
-  const from = transfer ? active.find((a) => a.id === draft.from) : undefined;
-  if (transfer && !from) errors.from = "Pick an account.";
-  if (!to) errors.to = "Pick an account.";
-  else if (from && from.id === to.id) errors.to = "Pick a different account.";
+  const usable = accounts.filter((a) => !a.archived || keep.includes(a.id));
+  const from = kind === "in" ? undefined : usable.find((a) => a.id === draft.from);
+  const to = kind === "out" ? undefined : usable.find((a) => a.id === draft.to);
+  if (kind !== "in" && !from) errors.from = "Pick an account.";
+  if (kind !== "out" && !to) errors.to = "Pick an account.";
+  else if (from && to && from.id === to.id) errors.to = "Pick a different account.";
   const { amount, error } = validateAmount(draft.amount);
   if (error) errors.amount = error;
   if (!isISODate(draft.moved_on)) errors.moved_on = "Pick a date.";
   else if (draft.moved_on > today) errors.moved_on = "Pick today or an earlier date.";
-  else {
+  else if (draft.moved_on !== keepDate) {
     const late = [from, to].find((a) => a && draft.moved_on < a.balance_since);
     if (late) errors.moved_on = `Pick ${mediumDate(late.balance_since)} or later: ${late.name}’s balance starts then.`;
   }
   const note = draft.note.trim();
   if (note.length > 200) errors.note = "Keep it under 200 characters.";
-  if (Object.keys(errors).length > 0 || amount === null || !to) return { errors, value: null };
+  if (Object.keys(errors).length > 0 || amount === null) return { errors, value: null };
   return {
     errors,
-    value: { from_account_id: from?.id ?? null, to_account_id: to.id, amount, moved_on: draft.moved_on, note },
+    value: { from_account_id: from?.id ?? null, to_account_id: to?.id ?? null, amount, moved_on: draft.moved_on, note },
   };
 }

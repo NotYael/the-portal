@@ -7,20 +7,23 @@ import { Card } from "@/components/ui/card";
 import { Dot } from "@/components/ui/dot";
 import { Field, Select, TextInput } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { addMove, deleteMove } from "@/lib/data/expense-book";
+import { addMove, deleteMove, updateMove } from "@/lib/data/expense-book";
 import { monthKeyOf } from "@/lib/dates";
-import { monthLong, peso, pesoExact, shortDate } from "@/lib/format";
-import { accountBalances, activeAccounts, totalBalance } from "@/lib/money";
+import { groupThousands, monthLong, peso, pesoExact, shortDate } from "@/lib/format";
+import { accountBalances, accountChoices, activeAccounts, balanceCorrection, totalBalance } from "@/lib/money";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import type { Account, Expense, ISODate, MoneyMove, MonthKey } from "@/lib/types";
-import { validateMove, type MoveDraft, type MoveErrors } from "./money-drafts";
+import { moveKind, parseBalance, validateMove, type MoveDraft, type MoveErrors, type MoveKind } from "./money-drafts";
 
-type Mode = "deposit" | "transfer";
+/** The open form: a new move of a kind, a move being edited, or a balance correction. */
+type Opening = { kind: MoveKind; editing: MoneyMove | null } | { kind: "correct"; accountId: string };
+type Open = Opening & { key: number };
 
 /**
  * Money tracking's part of the Expenses page: every account's balance, the
- * Add money and Transfer forms, and the selected month's moves. Expenses
- * lower the balance of the account they were paid with (lib/money.ts).
+ * Add money / Transfer / Correct balance forms, and the selected month's
+ * moves with edit and delete. Expenses lower the balance of the account they
+ * were paid with (lib/money.ts).
  */
 export function MoneyPanel({
   accounts,
@@ -37,11 +40,19 @@ export function MoneyPanel({
   today: ISODate;
 }) {
   const hidden = useAmountsHidden();
-  const [mode, setMode] = useState<{ kind: Mode; key: number } | null>(null);
+  const [open, setOpen] = useState<Open | null>(null);
   const active = activeAccounts(accounts);
   const balances = accountBalances(accounts, expenses, moves);
   const total = totalBalance(accounts, balances);
-  const open = (kind: Mode) => setMode((m) => (m?.kind === kind ? null : { kind, key: (m?.key ?? 0) + 1 }));
+  const show = (next: Opening) => {
+    setOpen((o) => ({ ...next, key: (o?.key ?? 0) + 1 }));
+    requestAnimationFrame(() => document.getElementById("money-form")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  };
+  const toggleNew = (kind: MoveKind) =>
+    addingNew(kind) ? setOpen(null) : show({ kind, editing: null });
+  const close = () => setOpen(null);
+  const addingNew = (kind: MoveKind) => open?.kind === kind && "editing" in open && !open.editing;
+  const correcting = open?.kind === "correct" ? active.find((a) => a.id === open.accountId) : undefined;
 
   return (
     <Card aria-labelledby="money-title" gap="gap-4">
@@ -61,11 +72,11 @@ export function MoneyPanel({
         {/* The forms show amounts in inputs, so they're locked while amounts are hidden. */}
         {hidden || active.length === 0 ? null : (
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" aria-expanded={mode?.kind === "deposit"} onClick={() => open("deposit")}>
+            <Button variant="primary" aria-expanded={addingNew("in")} onClick={() => toggleNew("in")}>
               + Add money
             </Button>
             {active.length > 1 ? (
-              <Button aria-expanded={mode?.kind === "transfer"} onClick={() => open("transfer")}>
+              <Button aria-expanded={addingNew("transfer")} onClick={() => toggleNew("transfer")}>
                 Transfer
               </Button>
             ) : null}
@@ -86,40 +97,73 @@ export function MoneyPanel({
                 <span className="truncate">{a.name}</span>
               </span>
               <span className={`font-mono text-lg ${balances[a.id] < 0 ? "text-warn-ink" : ""}`}>{peso(balances[a.id])}</span>
+              {hidden ? null : (
+                <button
+                  type="button"
+                  onClick={() => show({ kind: "correct", accountId: a.id })}
+                  aria-label={`Correct ${a.name}’s balance`}
+                  className="min-h-8 cursor-pointer self-start p-0 text-left text-xs text-muted underline hover:text-ink"
+                >
+                  Correct balance
+                </button>
+              )}
             </li>
           ))}
         </ul>
       )}
 
-      {mode && !hidden ? (
-        <MoveForm key={mode.key} transfer={mode.kind === "transfer"} accounts={accounts} today={today} onDone={() => setMode(null)} />
+      {open && !hidden ? (
+        <div id="money-form">
+          {open.kind === "correct" ? (
+            correcting ? (
+              <CorrectionForm key={open.key} account={correcting} balance={balances[correcting.id]} today={today} onDone={close} />
+            ) : null
+          ) : (
+            <MoveForm key={open.key} kind={open.kind} editing={open.editing} accounts={accounts} today={today} onDone={close} />
+          )}
+        </div>
       ) : null}
 
-      {month ? <MoveList month={month} accounts={accounts} moves={moves} /> : null}
+      {month ? (
+        <MoveList month={month} accounts={accounts} moves={moves} onEdit={(m) => show({ kind: moveKind(m), editing: m })} />
+      ) : null}
     </Card>
   );
 }
 
+const TITLES: Record<MoveKind, [string, string]> = {
+  in: ["Add money to an account", "Edit money in"],
+  transfer: ["Move money between accounts", "Edit transfer"],
+  out: ["Take money out of an account", "Edit money out"],
+};
+
 function MoveForm({
-  transfer,
+  kind,
+  editing,
   accounts,
   today,
   onDone,
 }: {
-  transfer: boolean;
+  kind: MoveKind;
+  editing: MoneyMove | null;
   accounts: Account[];
   today: ISODate;
   onDone: () => void;
 }) {
   const toast = useToast();
   const active = activeAccounts(accounts);
-  const [draft, setDraft] = useState<MoveDraft>({
-    from: active[0]?.id ?? "",
-    to: (transfer ? active[1] : active[0])?.id ?? "",
-    amount: "",
-    moved_on: today,
-    note: "",
-  });
+  const keep = editing ? [editing.from_account_id, editing.to_account_id] : [];
+  const [draft, setDraft] = useState<MoveDraft>(() =>
+    editing
+      ? {
+          from: editing.from_account_id ?? "",
+          to: editing.to_account_id ?? "",
+          amount: groupThousands(editing.amount),
+          moved_on: editing.moved_on,
+          note: editing.note,
+        }
+      : { from: active[0]?.id ?? "", to: (kind === "transfer" ? active[1] : active[0])?.id ?? "", amount: "", moved_on: today, note: "" },
+  );
   const [errors, setErrors] = useState<MoveErrors>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -129,12 +173,12 @@ function MoveForm({
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
-    const { errors, value } = validateMove(draft, transfer, accounts, today);
+    const { errors, value } = validateMove(draft, kind, accounts, today, keep, editing?.moved_on);
     setErrors(errors);
     if (!value) return;
     setSaving(true);
     setSaveError(null);
-    const saved = await addMove(value);
+    const saved = editing ? await updateMove(editing.id, value) : await addMove(value);
     setSaving(false);
     if (!saved) {
       setSaveError("Couldn’t save that. Try again.");
@@ -142,16 +186,18 @@ function MoveForm({
     }
     const name = (accountId: string | null) => accounts.find((a) => a.id === accountId)?.name ?? "";
     toast(
-      transfer
-        ? `Moved ${pesoExact(value.amount)} from ${name(value.from_account_id)} to ${name(value.to_account_id)}`
-        : `Added ${pesoExact(value.amount)} to ${name(value.to_account_id)}`,
+      editing
+        ? "Saved your changes"
+        : kind === "transfer"
+          ? `Moved ${pesoExact(value.amount)} from ${name(value.from_account_id)} to ${name(value.to_account_id)}`
+          : `Added ${pesoExact(value.amount)} to ${name(value.to_account_id)}`,
     );
     onDone();
   };
 
   const accountSelect = (key: "from" | "to") => (
     <Select id={id(key)} value={draft[key]} onChange={(e) => set(key, e.target.value)} aria-invalid={!!errors[key] || undefined}>
-      {active.map((a) => (
+      {accountChoices(accounts, draft[key]).map((a) => (
         <option key={a.id} value={a.id}>
           {a.name}
         </option>
@@ -162,17 +208,19 @@ function MoveForm({
   return (
     <form onSubmit={onSubmit} aria-labelledby="move-title" className="flex flex-col gap-3 rounded-[12px] bg-bg p-4" noValidate>
       <h3 id="move-title" className="m-0 text-[15px] font-semibold">
-        {transfer ? "Move money between accounts" : "Add money to an account"}
+        {TITLES[kind][editing ? 1 : 0]}
       </h3>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-3">
-        {transfer ? (
-          <Field id={id("from")} label="From" error={errors.from}>
+        {kind !== "in" ? (
+          <Field id={id("from")} label={kind === "out" ? "Out of" : "From"} error={errors.from}>
             {accountSelect("from")}
           </Field>
         ) : null}
-        <Field id={id("to")} label={transfer ? "To" : "Into"} error={errors.to}>
-          {accountSelect("to")}
-        </Field>
+        {kind !== "out" ? (
+          <Field id={id("to")} label={kind === "transfer" ? "To" : "Into"} error={errors.to}>
+            {accountSelect("to")}
+          </Field>
+        ) : null}
         <Field id={id("amount")} label="Amount (₱)" error={errors.amount}>
           <TextInput
             id={id("amount")}
@@ -197,7 +245,7 @@ function MoveForm({
         <Field id={id("note")} label="Note (optional)" error={errors.note}>
           <TextInput
             id={id("note")}
-            placeholder={transfer ? "e.g. ATM withdrawal" : "e.g. Salary"}
+            placeholder={kind === "transfer" ? "e.g. ATM withdrawal" : "e.g. Salary"}
             maxLength={200}
             value={draft.note}
             onChange={(e) => set("note", e.target.value)}
@@ -213,21 +261,97 @@ function MoveForm({
       <div className="flex flex-wrap justify-end gap-2">
         <Button onClick={onDone}>Cancel</Button>
         <Button type="submit" variant="primary" disabled={saving}>
-          {saving ? "Saving…" : transfer ? "Move money" : "Add money"}
+          {saving ? "Saving…" : editing ? "Save changes" : kind === "transfer" ? "Move money" : "Add money"}
         </Button>
       </div>
     </form>
   );
 }
 
-function MoveList({ month, accounts, moves }: { month: MonthKey; accounts: Account[]; moves: MoneyMove[] }) {
+/**
+ * "What's actually in it?": logs the difference from the computed balance as
+ * money in or out, dated today, so the balance matches the real one.
+ */
+function CorrectionForm({ account, balance, today, onDone }: { account: Account; balance: number; today: ISODate; onDone: () => void }) {
   const toast = useToast();
+  const [actual, setActual] = useState(groupThousands(balance));
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const fieldId = "correct-actual";
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    const parsed = parseBalance(actual);
+    if (parsed.value === null) return setError(parsed.error ?? "Enter the balance.");
+    setError(null);
+    const fix = balanceCorrection(account.id, balance, parsed.value, today);
+    if (!fix) {
+      toast(`${account.name} already shows ${pesoExact(parsed.value)}`);
+      return onDone();
+    }
+    setSaving(true);
+    const saved = await addMove(fix);
+    setSaving(false);
+    if (!saved) return setError("Couldn’t save that. Try again.");
+    toast(`${account.name} now shows ${pesoExact(parsed.value)}`);
+    onDone();
+  };
+
+  return (
+    <form onSubmit={onSubmit} aria-labelledby="correct-title" className="flex flex-col gap-3 rounded-[12px] bg-bg p-4" noValidate>
+      <h3 id="correct-title" className="m-0 text-[15px] font-semibold">
+        Correct {account.name}’s balance
+      </h3>
+      <p className="m-0 text-[13px] text-muted">
+        Enter what’s really in {account.name}. The difference from {pesoExact(balance)} is logged today as a balance correction,
+        which you can edit or delete like any other move.
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field id={fieldId} label="Actual balance (₱)" error={error} className="flex-[0_1_220px]">
+          <TextInput
+            id={fieldId}
+            inputMode="decimal"
+            value={actual}
+            onChange={(e) => setActual(e.target.value)}
+            invalid={!!error}
+            className="font-mono"
+          />
+        </Field>
+        <div className="flex gap-2">
+          <Button onClick={onDone}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={saving}>
+            {saving ? "Saving…" : "Save balance"}
+          </Button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+function MoveList({
+  month,
+  accounts,
+  moves,
+  onEdit,
+}: {
+  month: MonthKey;
+  accounts: Account[];
+  moves: MoneyMove[];
+  onEdit: (move: MoneyMove) => void;
+}) {
+  const toast = useToast();
+  const hidden = useAmountsHidden();
   const [busy, setBusy] = useState<string | null>(null);
   const name = (id: string | null) => accounts.find((a) => a.id === id)?.name ?? "—";
   const shown = moves
     .filter((m) => monthKeyOf(m.moved_on) === month)
     .sort((a, b) => b.moved_on.localeCompare(a.moved_on) || b.created_at.localeCompare(a.created_at));
-  const label = (m: MoneyMove) => (m.from_account_id ? `${name(m.from_account_id)} → ${name(m.to_account_id)}` : `Into ${name(m.to_account_id)}`);
+  const label = (m: MoneyMove) =>
+    ({ in: `Into ${name(m.to_account_id)}`, out: `Out of ${name(m.from_account_id)}`, transfer: `${name(m.from_account_id)} → ${name(m.to_account_id)}` })[
+      moveKind(m)
+    ];
+  const sign = (m: MoneyMove) => ({ in: "+", out: "−", transfer: "" })[moveKind(m)];
 
   const remove = async (m: MoneyMove) => {
     setBusy(m.id);
@@ -249,7 +373,7 @@ function MoveList({ month, accounts, moves }: { month: MonthKey; accounts: Accou
 
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="m-0 text-[15px] font-semibold">Money in and transfers · {monthLong(month)}</h3>
+      <h3 className="m-0 text-[15px] font-semibold">Money in, out and transfers · {monthLong(month)}</h3>
       {shown.length === 0 ? (
         <p className="m-0 text-sm text-muted">Nothing added or moved this month.</p>
       ) : (
@@ -265,9 +389,15 @@ function MoveList({ month, accounts, moves }: { month: MonthKey; accounts: Accou
               </div>
               <span className="flex shrink-0 items-center gap-1">
                 <span className="font-mono text-sm">
-                  {m.from_account_id ? "" : "+"}
+                  {sign(m)}
                   {pesoExact(m.amount)}
                 </span>
+                {/* Editing shows the amount in an input, so it's locked while amounts are hidden. */}
+                {hidden ? null : (
+                  <Button size="sm" variant="ghost" aria-label={`Edit ${label(m)} on ${shortDate(m.moved_on)}`} onClick={() => onEdit(m)}>
+                    Edit
+                  </Button>
+                )}
                 <Button
                   size="icon"
                   variant="ghost"

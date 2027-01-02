@@ -20,11 +20,14 @@ export interface Account {
   archived: boolean;
 }
 
-/** Money into an account (`from_account_id` null: a deposit) or between two accounts. */
+/**
+ * Money into an account (`from_account_id` null: a deposit), out of one
+ * (`to_account_id` null: e.g. a balance correction) or between two.
+ */
 export interface MoneyMove {
   id: string;
   from_account_id: string | null;
-  to_account_id: string;
+  to_account_id: string | null;
   amount: number;
   moved_on: ISODate;
   note: string;

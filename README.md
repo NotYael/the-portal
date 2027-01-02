@@ -19,7 +19,7 @@ and every module shows demo data.
 | `/signup` | Invite-only sign-up: name, email, invite code, password (see **Invited users**) |
 | `/` | Home: greeting, 4 summary cards, this week's wins/targets, recent spending, top matches, goal progress |
 | `/expenses` | Full Expenses module: Gemini quick add, insights and Ask (rule/template fallbacks), hide-amounts eye button (asks for your password both ways), quick add (rule-based parser), manual form, edit drawer, month tabs + year switcher (`?m=YYYY-MM`, `?y=YYYY`), 6 stat cards, budget alert, insights, all charts, advanced breakdown, year overview, settings with budget history |
-| `/settings` | Money tracking on or off (each person decides for themselves), and your accounts: the wallets, banks and cards "Paid with" lists, each with a name and color. With money tracking on, each account also gets a starting balance and the date it's from |
+| `/settings` | Money tracking on or off (each person decides for themselves), and your accounts: the wallets, banks and cards "Paid with" lists, each with a name and color, in the order you set with the arrows. With money tracking on, each account also gets a starting balance and the date it's from |
 | `/goals` | Year tabs, check-in banner, goal cards with quarterly milestones and a sub-goal checklist (progress = sub-goals ticked ÷ total; all ticked = Done), new-goal form |
 | `/jobs` | Real matches from the job-agent bot, its live status (active / late / stopped / failing), pipeline counts, filters, Dismiss / Save / Mark applied |
 | `/journal` | Daily prompt, tags, link to goal, this week's entries, streak |
@@ -28,8 +28,9 @@ and every module shows demo data.
 | `/api/cron/weekly-digest` | The Sunday 8:00 PM digest email (Vercel Cron, see below) |
 
 **Money tracking** (turned on in `/settings`) renames Expenses to Money and adds a panel on top: your total, every
-account's balance, **Add money** (a deposit) and **Transfer** (e.g. BDO to Cash), and that month's deposits and
-transfers. A balance is the starting balance plus money in, minus transfers out and the expenses paid with that
+account's balance, **Add money** (a deposit), **Transfer** (e.g. BDO to Cash) and **Correct balance** (type what's
+really in the account and the difference is logged as money in or out), and that month's moves, each of which you
+can edit or delete. Their weekly email lists every balance too; balances are never sent to Gemini. A balance is the starting balance plus money in, minus transfers out and the expenses paid with that
 account, counting only what's dated on or after the balance date (`src/lib/money.ts`). So adding BDO today with
 ₱10,000 doesn't subtract last month's spending, and a ₱5,000 deposit makes it ₱15,000. Accounts are archived, never
 deleted, so old expenses keep their name.
