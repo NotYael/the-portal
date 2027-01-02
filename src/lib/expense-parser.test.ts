@@ -32,6 +32,22 @@ describe("parseExpensesWithRules", () => {
     ]);
   });
 
+  it("still understands the old payment words for the starter accounts", () => {
+    const starter = ["GCash", "Card", "Cash", "Bank"];
+    const { items } = parseExpensesWithRules("rent 6500 via BDO, load 100 g-cash, shoes 2k credit card, tuition 9000 bank transfer", TODAY, starter);
+    expect(items.map((i) => [i.description, i.paid_with])).toEqual([
+      ["Rent", "Bank"],
+      ["Load", "GCash"],
+      ["Shoes", "Card"],
+      ["Tuition", "Bank"],
+    ]);
+  });
+
+  it("prefers an account with the exact name over an old alias", () => {
+    const { items } = parseExpensesWithRules("rent 6500 via bdo, cashback 50", TODAY, ["Bank", "BDO", "Cash"]);
+    expect(items.map((i) => i.paid_with)).toEqual(["BDO", null]);
+  });
+
   it("only matches a very short account name after via/sa/using", () => {
     const { items } = parseExpensesWithRules("bought a coffee 120, taxi 200 via A", TODAY, ["A"]);
     expect(items.map((i) => [i.description, i.paid_with])).toEqual([

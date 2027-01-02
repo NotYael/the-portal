@@ -34,7 +34,7 @@ let state: PortalState | null = null;
 const listeners = new Set<() => void>();
 
 /** What older versions of the app may have saved. */
-type StoredState = Omit<PortalState, "version" | "goals" | "expenses" | "settings" | "accounts" | "moves" | "recurring"> & {
+export type StoredState = Omit<PortalState, "version" | "goals" | "expenses" | "settings" | "accounts" | "moves" | "recurring"> & {
   version: 1 | 2 | 3 | 4 | 5;
   goals: (Omit<Goal, "subgoals"> & { subgoals?: GoalSubgoal[] })[];
   accounts?: (Omit<Account, "allow_negative"> & { allow_negative?: boolean })[];
@@ -45,8 +45,8 @@ type StoredState = Omit<PortalState, "version" | "goals" | "expenses" | "setting
   settings: Omit<ExpenseSettings, "default_account_id"> & { default_account_id?: string | null; default_payment_method?: string };
 };
 
-/** Brings saved data up to the current version and keeps the user's changes. */
-function upgrade(stored: StoredState, today: string): PortalState {
+/** Brings saved data up to the current version and keeps the user's changes. Exported for its test. */
+export function upgrade(stored: StoredState, today: string): PortalState {
   let state = stored;
   // v1 jobs had the mockup's fields: swap in demo jobs with the database's.
   if (state.version === 1) state = { ...state, version: 2, jobs: seedJobs(today), agentRuns: seedAgentRuns(today) };
@@ -228,8 +228,15 @@ export function addAccount(account: Omit<Account, "id">): Account {
   return created;
 }
 
+/** Archiving an account pauses its monthly rules, like the database trigger. */
 export function updateAccount(id: string, patch: Partial<Omit<Account, "id">>) {
-  update((s) => ({ ...s, accounts: s.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
+  update((s) => ({
+    ...s,
+    accounts: s.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+    recurring: patch.archived
+      ? s.recurring.map((r) => (r.from_account_id === id || r.to_account_id === id ? { ...r, active: false } : r))
+      : s.recurring,
+  }));
 }
 
 export function addMove(move: NewMoneyMove) {

@@ -11,6 +11,12 @@ import type { Account, Expense, ExpenseSettings, ISODate, MoneyMove, MonthKey, N
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/** Money into an account, between two, or out of one (e.g. a correction). */
+export type MoveKind = "in" | "transfer" | "out";
+
+export const moveKind = (m: Pick<MoneyMove, "from_account_id" | "to_account_id">): MoveKind =>
+  m.from_account_id === null ? "in" : m.to_account_id === null ? "out" : "transfer";
+
 /** Unarchived accounts in their display order: what "Paid with" offers. */
 export function activeAccounts(accounts: readonly Account[]): Account[] {
   return accounts

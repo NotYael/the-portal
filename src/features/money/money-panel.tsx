@@ -64,7 +64,8 @@ export function MoneyPanel({
   const flow = month ? monthCashFlow(accounts, expenses, moves, month) : null;
   const show = (next: Opening) => {
     setOpen((o) => ({ ...next, key: (o?.key ?? 0) + 1 }));
-    requestAnimationFrame(() => document.getElementById("money-form")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+    // Into the form's first field (focus also scrolls it into view).
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("#money-form select, #money-form input")?.focus());
   };
   const toggleNew = (kind: MoveKind) =>
     addingNew(kind) ? setOpen(null) : show({ kind, editing: null });
@@ -90,11 +91,11 @@ export function MoneyPanel({
         {/* The forms show amounts in inputs, so they're locked while amounts are hidden. */}
         {hidden || active.length === 0 ? null : (
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" aria-expanded={addingNew("in")} onClick={() => toggleNew("in")}>
+            <Button variant="primary" aria-expanded={addingNew("in")} aria-controls="money-form" onClick={() => toggleNew("in")}>
               + Add money
             </Button>
             {active.length > 1 ? (
-              <Button aria-expanded={addingNew("transfer")} onClick={() => toggleNew("transfer")}>
+              <Button aria-expanded={addingNew("transfer")} aria-controls="money-form" onClick={() => toggleNew("transfer")}>
                 Transfer
               </Button>
             ) : null}

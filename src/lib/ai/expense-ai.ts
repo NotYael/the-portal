@@ -23,7 +23,7 @@ import {
   type MonthStats,
 } from "../expense-stats";
 import { monthLong, monthShortYear, WEEKDAYS_LONG } from "../format";
-import { accountBalances, activeAccounts } from "../money";
+import { accountBalances, activeAccounts, moveKind } from "../money";
 import type { Account, CategorySlug, ISODate, MoneyMove } from "../types";
 import type { TimeLimit } from "./gemini";
 
@@ -338,7 +338,7 @@ export function askData(stats: MonthStats, input: MonthInput, accounts: readonly
             .slice(-200)
             .map((m) => ({
               date: m.moved_on,
-              kind: m.from_account_id === null ? ("in" as const) : m.to_account_id === null ? ("out" as const) : ("transfer" as const),
+              kind: moveKind(m),
               from: m.from_account_id ? (accountNames.get(m.from_account_id) ?? null) : null,
               to: m.to_account_id ? (accountNames.get(m.to_account_id) ?? null) : null,
               amount: m.amount,

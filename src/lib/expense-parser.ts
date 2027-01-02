@@ -33,17 +33,50 @@ const KEYWORDS: [CategorySlug, RegExp][] = [
   ["leisure", /\b(movies?|cinema|games?|steam|concert|karaoke|bowling|gym)\b/i],
 ];
 
-/** A pattern per account name, longest first so "BPI Card" wins over "Card". */
-function accountPatterns(accounts: readonly string[]): [string, RegExp][] {
-  return [...accounts]
-    .sort((a, b) => b.length - a.length)
-    .map((name) => {
-      const escaped = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
-      // A name under 3 letters ("A") is too easy to hit by accident, so it needs "via A".
-      const prefix = `(?:via|thru|through|using|sa|from)\\s+`;
-      const lead = name.trim().length < 3 ? prefix : `(?:${prefix})?`;
-      return [name, new RegExp(`(?<![\\p{L}\\p{N}])${lead}${escaped}(?![\\p{L}\\p{N}])`, "iu")];
-    });
+/**
+ * The words that meant each payment method before accounts existed, so the
+ * starter accounts (same names) still match them: "via BDO" → Bank.
+ */
+const ALIASES: Record<string, string[]> = {
+  gcash: ["g-?cash"],
+  card: ["(?:credit|debit)\\s+card"],
+  bank: ["bank\\s+transfer", "bpi", "bdo", "metrobank", "unionbank"],
+};
+
+interface AccountPattern {
+  name: string;
+  regex: RegExp;
+  /** The account's own name, not an alias: wins a tie. */
+  exact: boolean;
+}
+
+const PREFIX = `(?:via|thru|through|using|sa|from)\\s+`;
+
+/** Each account's name, plus the old words for the starter accounts. */
+function accountPatterns(accounts: readonly string[]): AccountPattern[] {
+  const word = (source: string, lead: string) => new RegExp(`(?<![\\p{L}\\p{N}])${lead}(?:${source})(?![\\p{L}\\p{N}])`, "iu");
+  return accounts.flatMap((name) => {
+    const escaped = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    // A name under 3 letters ("A") is too easy to hit by accident, so it needs "via A".
+    const lead = name.trim().length < 3 ? PREFIX : `(?:${PREFIX})?`;
+    const aliases = ALIASES[name.trim().toLowerCase()] ?? [];
+    return [
+      { name, regex: word(escaped, lead), exact: true },
+      ...aliases.map((alias) => ({ name, regex: word(alias, `(?:${PREFIX})?`), exact: false })),
+    ];
+  });
+}
+
+/** The account the chunk names: the longest match wins ("credit card" over "card"), then an exact name over an alias. */
+function findAccount(chunk: string, patterns: readonly AccountPattern[]): { name: string; regex: RegExp } | null {
+  let best: { name: string; regex: RegExp; length: number; exact: boolean } | null = null;
+  for (const p of patterns) {
+    const length = p.regex.exec(chunk)?.[0].length ?? 0;
+    if (length > 0 && (!best || length > best.length || (length === best.length && p.exact && !best.exact))) {
+      best = { name: p.name, regex: p.regex, length, exact: p.exact };
+    }
+  }
+  return best;
 }
 
 const DATE_WORDS: [number, RegExp][] = [
@@ -77,14 +110,9 @@ export function parseExpensesWithRules(text: string, today: ISODate, accounts: r
     if (!(amount > 0)) continue;
     chunk = (chunk.slice(0, last.index) + chunk.slice(last.index! + last[0].length)).trim();
 
-    let payment: string | null = null;
-    for (const [name, pattern] of paymentPatterns) {
-      if (pattern.test(chunk)) {
-        payment = name;
-        chunk = chunk.replace(pattern, " ");
-        break;
-      }
-    }
+    const account = findAccount(chunk, paymentPatterns);
+    const payment = account?.name ?? null;
+    if (account) chunk = chunk.replace(account.regex, " ");
 
     let spentOn = today;
     for (const [offset, pattern] of DATE_WORDS) {

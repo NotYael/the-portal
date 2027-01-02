@@ -802,10 +802,7 @@ export type Database = {
         }
         Returns: string
       }
-      post_due_recurring_moves: {
-        Args: { p_user?: string }
-        Returns: number
-      }
+      post_due_recurring_moves: { Args: { p_user?: string }; Returns: number }
       save_expense_settings: {
         Args: {
           p_ai_insights_enabled: boolean

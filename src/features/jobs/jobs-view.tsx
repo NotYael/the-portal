@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { buttonClasses, Button } from "@/components/ui/button";
 import { Badge, FilterChip } from "@/components/ui/chip";
 import { PageHeader } from "@/components/ui/page-header";
@@ -22,14 +22,31 @@ const FILTERS = [
 ] as const;
 
 const ORDER_KEY = "the-portal.jobs-order";
+const orderListeners = new Set<() => void>();
 
-/** The order you last picked, per browser. */
+/** The order you last picked, per browser; "match" on the server and while hydrating. */
 function readOrder(): JobOrder {
   try {
     return window.localStorage.getItem(ORDER_KEY) === "newest" ? "newest" : "match";
   } catch {
     return "match";
   }
+}
+
+function saveOrder(next: JobOrder) {
+  try {
+    window.localStorage.setItem(ORDER_KEY, next);
+  } catch {
+    // Private mode: it lasts until the page reloads.
+  }
+  for (const listener of orderListeners) listener();
+}
+
+function subscribeOrder(listener: () => void) {
+  orderListeners.add(listener);
+  return () => {
+    orderListeners.delete(listener);
+  };
 }
 
 function foundLabel(foundAt: string, today: ISODate) {
@@ -43,15 +60,8 @@ export function JobsView() {
   const now = useNow();
   const toast = useToast();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
-  const [order, setOrderState] = useState<JobOrder>(readOrder);
-  const setOrder = (next: JobOrder) => {
-    setOrderState(next);
-    try {
-      window.localStorage.setItem(ORDER_KEY, next);
-    } catch {
-      // Private mode: remember it for this visit only.
-    }
-  };
+  const order = useSyncExternalStore(subscribeOrder, readOrder, (): JobOrder => "match");
+  const setOrder = saveOrder;
 
   if (!today || !now) return <PageSkeleton cards={4} label="Loading job matches" />;
   if (!board) {

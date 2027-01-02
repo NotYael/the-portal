@@ -4,23 +4,14 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Dot } from "@/components/ui/dot";
-import { Checkbox, Field, Select, TextInput } from "@/components/ui/field";
+import { Checkbox, Field, TextInput } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import {
-  addAccount,
-  addRecurring,
-  deleteRecurring,
-  setRecurringActive,
-  updateAccount,
-  useExpenseBook,
-  type ExpenseBook,
-} from "@/lib/data/expense-book";
+import { addAccount, updateAccount, useExpenseBook } from "@/lib/data/expense-book";
 import { setMoneyTracking, useProfile } from "@/lib/data/profile";
 import { useToday } from "@/lib/data/store";
-import { accountsCsv, expensesCsv, movesCsv } from "@/lib/csv";
-import { groupThousands, mediumDate, peso, pesoExact } from "@/lib/format";
+import { groupThousands, pesoExact } from "@/lib/format";
 import { accountBalances, activeAccounts, reorderAccounts } from "@/lib/money";
 import { MASK } from "@/lib/privacy";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
@@ -28,16 +19,13 @@ import type { Account, ISODate, RecurringMove } from "@/lib/types";
 import {
   ACCOUNT_COLORS,
   MAX_ACTIVE_ACCOUNTS,
-  moveKind,
-  ordinal,
   validateAccount,
-  validateRecurring,
   type AccountDraft,
   type AccountErrors,
-  type RecurringDraft,
-  type RecurringErrors,
 } from "../money/money-drafts";
 import { PrivacyToggle } from "../privacy/privacy-toggle";
+import { ExportCard } from "./export-card";
+import { RecurringCard } from "./recurring-card";
 
 /** /settings: money tracking on or off, and the accounts "Paid with" lists. */
 export function SettingsView() {
@@ -74,6 +62,8 @@ function MoneySettings({ moneyTracking, today }: { moneyTracking: boolean; today
   const { book, error } = useExpenseBook();
   const toast = useToast();
   const [switching, setSwitching] = useState(false);
+  // One reorder at a time: a second click would work from the order before the first saved.
+  const [reordering, setReordering] = useState(false);
 
   if (!book) {
     if (!error) return <PageSkeleton cards={2} label="Loading settings" />;
@@ -93,7 +83,10 @@ function MoneySettings({ moneyTracking, today }: { moneyTracking: boolean; today
   const balances = accountBalances(book.accounts, book.expenses, book.moves);
 
   const reorder = async (id: string, step: -1 | 1) => {
+    if (reordering) return;
+    setReordering(true);
     const saved = await Promise.all(reorderAccounts(book.accounts, id, step).map((c) => updateAccount(c.id, { sort_order: c.sort_order })));
+    setReordering(false);
     if (saved.includes(false)) toast("Couldn’t save the new order. Try again.");
   };
 
@@ -119,7 +112,12 @@ function MoneySettings({ moneyTracking, today }: { moneyTracking: boolean; today
 
       <Card aria-labelledby="accounts-title">
         <CardHeader
-          title={<span id="accounts-title">Accounts</span>}
+          title={
+            // Focus lands here after archiving, when the row that had it is gone.
+            <span id="accounts-title" tabIndex={-1} className="outline-none">
+              Accounts
+            </span>
+          }
           aside={<span className="text-[13px] text-muted">What “Paid with” lists when you log an expense</span>}
         />
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
@@ -134,8 +132,8 @@ function MoneySettings({ moneyTracking, today }: { moneyTracking: boolean; today
                 balance={moneyTracking ? balances[a.id] : null}
                 rules={book.recurring.filter((r) => r.active && (r.from_account_id === a.id || r.to_account_id === a.id))}
                 onMove={(step) => void reorder(a.id, step)}
-                first={i === 0}
-                last={i === active.length - 1}
+                first={i === 0 || reordering}
+                last={i === active.length - 1 || reordering}
               />
             </li>
           ))}
@@ -161,44 +159,6 @@ function MoneySettings({ moneyTracking, today }: { moneyTracking: boolean; today
 
       <ExportCard book={book} balances={balances} />
     </>
-  );
-}
-
-/** Your data as CSV files, built in the browser from what's already loaded. */
-function ExportCard({ book, balances }: { book: ExpenseBook; balances: Record<string, number> }) {
-  const hidden = useAmountsHidden();
-  const files = [
-    { name: "expenses.csv", label: "Expenses", build: () => expensesCsv(book) },
-    { name: "money-moves.csv", label: "Deposits and transfers", build: () => movesCsv(book) },
-    { name: "accounts.csv", label: "Accounts", build: () => accountsCsv(book, balances) },
-  ];
-  const download = (name: string, text: string) => {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-    const link = Object.assign(document.createElement("a"), { href: url, download: `the-portal-${name}` });
-    document.body.append(link);
-    link.click();
-    link.remove();
-    // Some browsers cancel the download if the URL goes away in the same tick.
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-  };
-  return (
-    <Card aria-labelledby="export-title" gap="gap-3">
-      <h2 id="export-title" className="m-0 font-display text-xl font-bold">
-        Your data
-      </h2>
-      <p className="m-0 text-sm text-muted">
-        {hidden
-          ? "Show amounts to download your data: the files have every amount in them."
-          : "Download everything as CSV files that open in Excel or Google Sheets."}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {files.map((f) => (
-          <Button key={f.name} disabled={hidden} onClick={() => download(f.name, f.build())}>
-            {f.label} (.csv)
-          </Button>
-        ))}
-      </div>
-    </Card>
   );
 }
 
@@ -316,6 +276,14 @@ function AccountRow({
   const toast = useToast();
   const saved = toDraft(account);
   const [draft, setDraft] = useState(saved);
+  // A change from elsewhere (another tab, a reload) resets the form instead of
+  // being overwritten by its stale values; set during render, as React allows.
+  const signature = `${account.name}:${account.color}:${account.initial_balance}:${account.balance_since}`;
+  const [seen, setSeen] = useState(signature);
+  if (signature !== seen) {
+    setSeen(signature);
+    setDraft(saved);
+  }
   const [errors, setErrors] = useState<AccountErrors>({});
   const [busy, setBusy] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
@@ -336,16 +304,16 @@ function AccountRow({
   };
 
   const archive = async () => {
-    if (balance !== null && Math.round(balance) !== 0 && !confirmArchive) return setConfirmArchive(true);
+    if (balance !== null && balance !== 0 && !confirmArchive) return setConfirmArchive(true);
     setConfirmArchive(false);
     setBusy(true);
+    // The database pauses the account's monthly rules in the same update.
     const ok = await updateAccount(account.id, { archived: true });
-    // Otherwise they'd keep posting into an account the total no longer shows.
-    const paused = ok ? await Promise.all(rules.map((r) => setRecurringActive(r.id, false))) : [];
     setBusy(false);
     if (!ok) return toast("Couldn’t archive that account. Try again.");
+    document.getElementById("accounts-title")?.focus();
     const note = rules.length ? ` Paused ${rules.length} monthly ${rules.length === 1 ? "rule" : "rules"} that used it.` : "";
-    toast(`Archived ${account.name}. Old expenses keep its name.${note}${paused.includes(false) ? " Check Every month: a rule didn’t pause." : ""}`);
+    toast(`Archived ${account.name}. Old expenses keep its name.${note}`);
   };
 
   return (
@@ -387,7 +355,7 @@ function AccountRow({
       {confirmArchive ? (
         <div role="alert" className="flex w-full flex-wrap items-center gap-2 rounded-[10px] bg-warn-soft px-3 py-2 text-sm text-warn-ink">
           <span className="grow">
-            {(balance ?? 0) < 0 ? `${account.name} owes ${peso(-(balance ?? 0))}.` : `${account.name} still has ${peso(balance ?? 0)}.`} Archiving
+            {(balance ?? 0) < 0 ? `${account.name} owes ${pesoExact(-(balance ?? 0))}.` : `${account.name} still has ${pesoExact(balance ?? 0)}.`} Archiving
             takes it out of your total; move or settle it first if it’s real.
           </span>
           <Button size="sm" variant="danger-outline" onClick={() => void archive()} disabled={busy}>
@@ -468,136 +436,5 @@ function ArchivedRow({ account, canRestore, sortOrder }: { account: Account; can
         Restore
       </Button>
     </li>
-  );
-}
-
-/** Monthly deposits and transfers: the database posts them on their day (and catches up when you next open the app). */
-function RecurringCard({ book, today }: { book: ExpenseBook; today: ISODate }) {
-  const toast = useToast();
-  const hidden = useAmountsHidden();
-  const active = activeAccounts(book.accounts);
-  const name = (id: string | null) => book.accounts.find((a) => a.id === id)?.name ?? "—";
-  const [kind, setKind] = useState<"in" | "transfer">("in");
-  // Different accounts on each side, so switching to Transfer is valid straight away.
-  const empty = (): RecurringDraft => ({ from: (active[1] ?? active[0])?.id ?? "", to: active[0]?.id ?? "", amount: "", note: "", day: "15" });
-  const [draft, setDraft] = useState(empty);
-  const [errors, setErrors] = useState<RecurringErrors>({});
-  const [busy, setBusy] = useState<string | null>(null);
-  const set = <K extends keyof RecurringDraft>(key: K, value: RecurringDraft[K]) => setDraft({ ...draft, [key]: value });
-
-  const describe = (r: RecurringMove) =>
-    moveKind(r) === "transfer" ? `${name(r.from_account_id)} → ${name(r.to_account_id)}` : `Into ${name(r.to_account_id)}`;
-
-  const add = async (event: FormEvent) => {
-    event.preventDefault();
-    if (busy) return;
-    const { errors, value } = validateRecurring(draft, kind, book.accounts, today);
-    setErrors(errors);
-    if (!value) return;
-    setBusy("new");
-    const ok = await addRecurring(value);
-    setBusy(null);
-    if (!ok) return toast("Couldn’t save that. Try again.");
-    toast(`Added: ${pesoExact(value.amount)} every ${ordinal(value.day_of_month)}`);
-    setDraft(empty());
-  };
-
-  const toggle = async (r: RecurringMove) => {
-    setBusy(r.id);
-    const ok = await setRecurringActive(r.id, !r.active);
-    setBusy(null);
-    toast(ok ? (r.active ? "Paused" : "Resumed: it picks up from its next date") : "Couldn’t save that. Try again.");
-  };
-
-  const remove = async (r: RecurringMove) => {
-    setBusy(r.id);
-    const ok = await deleteRecurring(r.id);
-    setBusy(null);
-    toast(ok ? "Deleted. Deposits it already made stay." : "Couldn’t delete that. Try again.");
-  };
-
-  const accountSelect = (key: "from" | "to", label: string) => (
-    <Field id={`rec-${key}`} label={label} error={errors[key]} className="flex-[1_1_140px]">
-      <Select id={`rec-${key}`} value={draft[key]} onChange={(e) => set(key, e.target.value)}>
-        {active.map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.name}
-          </option>
-        ))}
-      </Select>
-    </Field>
-  );
-
-  return (
-    <Card aria-labelledby="recurring-title" gap="gap-3">
-      <CardHeader
-        title={<span id="recurring-title">Every month</span>}
-        aside={<span className="text-[13px] text-muted">Salary, allowance or a monthly transfer to savings</span>}
-      />
-      {book.recurring.length ? (
-        <ul className="m-0 flex list-none flex-col p-0">
-          {book.recurring.map((r) => (
-            <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-2.5 last:border-b-0">
-              <div className="flex min-w-0 flex-col">
-                <span className="text-sm font-semibold">
-                  {pesoExact(r.amount)} · {describe(r)} · every {ordinal(r.day_of_month)}
-                </span>
-                <span className="text-[13px] text-muted">
-                  {r.active ? `Next on ${mediumDate(r.next_on)}` : "Paused"}
-                  {r.note ? ` · ${r.note}` : ""}
-                </span>
-              </div>
-              <span className="flex gap-2">
-                <Button size="sm" onClick={() => void toggle(r)} disabled={busy === r.id}>
-                  {r.active ? "Pause" : "Resume"}
-                </Button>
-                <Button size="sm" variant="danger-outline" onClick={() => void remove(r)} disabled={busy === r.id} aria-label={`Delete ${describe(r)} every ${ordinal(r.day_of_month)}`}>
-                  Delete
-                </Button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="m-0 text-sm text-muted">Nothing repeats yet.</p>
-      )}
-
-      {/* The form shows amounts in inputs, so it's locked while amounts are hidden. */}
-      {hidden || active.length === 0 ? null : (
-        <form onSubmit={add} aria-labelledby="new-recurring-title" className="flex flex-col gap-2 border-t border-line pt-4" noValidate>
-          <h3 id="new-recurring-title" className="m-0 text-[15px] font-semibold">
-            Add one
-          </h3>
-          <div className="flex flex-wrap items-end gap-3">
-            <Field id="rec-kind" label="What" className="flex-[1_1_140px]">
-              <Select id="rec-kind" value={kind} onChange={(e) => setKind(e.target.value as "in" | "transfer")}>
-                <option value="in">Money in</option>
-                {active.length > 1 ? <option value="transfer">Transfer</option> : null}
-              </Select>
-            </Field>
-            {kind === "transfer" ? accountSelect("from", "From") : null}
-            {accountSelect("to", kind === "transfer" ? "To" : "Into")}
-            <Field id="rec-amount" label="Amount (₱)" error={errors.amount} className="flex-[1_1_120px]">
-              <TextInput id="rec-amount" inputMode="decimal" value={draft.amount} onChange={(e) => set("amount", e.target.value)} invalid={!!errors.amount} className="font-mono" />
-            </Field>
-            <Field id="rec-day" label="Day of the month" error={errors.day} hint="29th–31st use the last day in shorter months." className="flex-[1_1_150px]">
-              <Select id="rec-day" value={draft.day} onChange={(e) => set("day", e.target.value)}>
-                {Array.from({ length: 31 }, (_, i) => (
-                  <option key={i + 1} value={String(i + 1)}>
-                    {ordinal(i + 1)}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field id="rec-note" label="Note (optional)" error={errors.note} className="flex-[1_1_160px]">
-              <TextInput id="rec-note" placeholder="e.g. Salary" maxLength={200} value={draft.note} onChange={(e) => set("note", e.target.value)} />
-            </Field>
-            <Button type="submit" variant="dark" disabled={busy === "new"}>
-              + Add
-            </Button>
-          </div>
-        </form>
-      )}
-    </Card>
   );
 }

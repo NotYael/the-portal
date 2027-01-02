@@ -4,6 +4,7 @@
  * (starting with = + - @ or a tab/CR) gets a leading apostrophe.
  */
 import type { PortalState } from "./data/portal-state";
+import { moveKind } from "./money";
 import type { Account } from "./types";
 
 type Cell = string | number | boolean | null;
@@ -38,7 +39,7 @@ export function movesCsv(book: Book): string {
     .sort((a, b) => a.moved_on.localeCompare(b.moved_on) || a.created_at.localeCompare(b.created_at))
     .map((m) => [
       m.moved_on,
-      m.from_account_id === null ? "in" : m.to_account_id === null ? "out" : "transfer",
+      moveKind(m),
       nameOf(book.accounts, m.from_account_id),
       nameOf(book.accounts, m.to_account_id),
       m.amount,

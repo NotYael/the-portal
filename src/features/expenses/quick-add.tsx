@@ -159,6 +159,7 @@ export function QuickAdd({
             {rows.map((r, i) => {
               const cat = byId.get(r.category_id);
               const err = Object.values(r.errors).filter(Boolean).join(" ");
+              const note = tracking ? untrackedNote(accounts, r.account_id, r.spent_on) : null;
               return (
                 <li key={r.key} className="flex flex-col gap-1 rounded-[10px] bg-dark-raised px-3.5 py-2.5">
                   <div className="flex flex-wrap items-center gap-2">
@@ -230,9 +231,7 @@ export function QuickAdd({
                     </button>
                   </div>
                   {err ? <p className="m-0 text-[13px] text-[#FFB98A]">{err}</p> : null}
-                  {!err && tracking && untrackedNote(accounts, r.account_id, r.spent_on) ? (
-                    <p className="m-0 text-[13px] text-dark-muted">{untrackedNote(accounts, r.account_id, r.spent_on)}</p>
-                  ) : null}
+                  {!err && note ? <p className="m-0 text-[13px] text-dark-muted">{note}</p> : null}
                 </li>
               );
             })}

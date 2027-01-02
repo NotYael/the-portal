@@ -1,6 +1,7 @@
 import { isISODate } from "@/lib/dates";
 import { mediumDate, parseAmount } from "@/lib/format";
-import type { Account, ISODate, MoneyMove, NewMoneyMove, NewRecurringMove } from "@/lib/types";
+import type { MoveKind } from "@/lib/money";
+import type { Account, ISODate, NewMoneyMove, NewRecurringMove } from "@/lib/types";
 import { validateAmount } from "../expenses/expense-draft";
 
 // ---------- accounts ----------
@@ -60,11 +61,7 @@ export function validateAccount(
 
 // ---------- deposits and transfers ----------
 
-/** Money into an account, between two, or out of one (a correction). */
-export type MoveKind = "in" | "transfer" | "out";
-
-export const moveKind = (m: Pick<MoneyMove, "from_account_id" | "to_account_id">): MoveKind =>
-  m.from_account_id === null ? "in" : m.to_account_id === null ? "out" : "transfer";
+export { moveKind, type MoveKind } from "@/lib/money";
 
 /** The form's values as typed; `from` / `to` are ignored when the kind doesn't use them. */
 export interface MoveDraft {
@@ -80,8 +77,9 @@ export type MoveErrors = Partial<Record<keyof MoveDraft, string>>;
 /**
  * Checks a move. A move dated before an account's balance date wouldn't change
  * that balance, so it's refused rather than silently ignored. Only active
- * accounts are allowed, plus `keep` (the accounts a move being edited already uses),
- * and an edited move may keep its own date (`keepDate`).
+ * accounts are allowed, plus `keep` (the accounts a move being edited already uses).
+ * An edited move may keep its date (`keepDate`) on those same accounts even
+ * if a balance date moved later since; a newly picked account is checked.
  */
 export function validateMove(
   draft: MoveDraft,
@@ -102,8 +100,9 @@ export function validateMove(
   if (error) errors.amount = error;
   if (!isISODate(draft.moved_on)) errors.moved_on = "Pick a date.";
   else if (draft.moved_on > today) errors.moved_on = "Pick today or an earlier date.";
-  else if (draft.moved_on !== keepDate) {
-    const late = [from, to].find((a) => a && draft.moved_on < a.balance_since);
+  else {
+    const kept = (a: Account) => draft.moved_on === keepDate && keep.includes(a.id);
+    const late = [from, to].find((a) => a && draft.moved_on < a.balance_since && !kept(a));
     if (late) errors.moved_on = `Pick ${mediumDate(late.balance_since)} or later: ${late.name}’s balance starts then.`;
   }
   const note = draft.note.trim();
@@ -130,8 +129,9 @@ export function validateRecurring(
   accounts: readonly Account[],
   today: ISODate,
 ): { errors: RecurringErrors; value: NewRecurringMove | null } {
-  // Its dates are in the future, so the balance-date check doesn't apply (keepDate = today).
-  const move = validateMove({ ...draft, moved_on: today }, kind, accounts, today, [], today);
+  // Its dates are in the future, so balance dates don't apply; archived accounts are still refused.
+  const anyDate = accounts.map((a) => ({ ...a, balance_since: "0000-01-01" }));
+  const move = validateMove({ ...draft, moved_on: today }, kind, anyDate, today);
   const errors: RecurringErrors = { ...move.errors };
   delete (errors as MoveErrors).moved_on;
   const day = /^\d{1,2}$/.test(draft.day) ? Number(draft.day) : NaN;

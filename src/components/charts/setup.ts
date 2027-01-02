@@ -86,10 +86,16 @@ export function valueLabels(format: (value: number, index: number) => string | n
         meta.data.forEach((bar, index) => {
           const text = texts[index];
           if (!text) return;
-          const top = Math.min(
-            ...chart.data.datasets.map((_, di) => chart.getDatasetMeta(di).data[index]?.y ?? Infinity),
-          );
-          ctx.fillText(text, bar.x, top - 4);
+          const ys = chart.data.datasets.map((_, di) => chart.getDatasetMeta(di).data[index]?.y ?? NaN).filter((y) => !Number.isNaN(y));
+          const sum = chart.data.datasets.reduce((total, ds) => total + (Number(ds.data[index]) || 0), 0);
+          // A negative bar grows down from zero, so its label goes under it.
+          if (sum < 0) {
+            ctx.textBaseline = "top";
+            ctx.fillText(text, bar.x, Math.max(...ys) + 4);
+            ctx.textBaseline = "bottom";
+          } else {
+            ctx.fillText(text, bar.x, Math.min(...ys) - 4);
+          }
         });
       }
       ctx.restore();

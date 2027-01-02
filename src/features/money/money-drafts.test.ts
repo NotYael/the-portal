@@ -61,7 +61,13 @@ describe("validateMove", () => {
   it("lets an edited move keep its own date after the balance date moves later", () => {
     const later = accounts.map((a) => (a.id === "acc-bank" ? { ...a, balance_since: "2027-01-12" } : a));
     expect(validateMove(draft, "in", later, TODAY).errors.moved_on).toBeDefined();
-    expect(validateMove(draft, "in", later, TODAY, [], "2027-01-10").value?.moved_on).toBe("2027-01-10");
+    expect(validateMove(draft, "in", later, TODAY, [null, "acc-bank"], "2027-01-10").value?.moved_on).toBe("2027-01-10");
+  });
+
+  it("still checks a newly picked account when an edit keeps the date", () => {
+    // The move was into GCash on Jan 10; moving it to Bank, whose balance starts Jan 12, would drop it from every balance.
+    const later = accounts.map((a) => (a.id === "acc-bank" ? { ...a, balance_since: "2027-01-12" } : a));
+    expect(validateMove(draft, "in", later, TODAY, [null, "acc-gcash"], "2027-01-10").errors.moved_on).toContain("Bank’s balance starts then");
   });
 
   it("lets an edited move keep an archived account it already uses", () => {
@@ -100,6 +106,8 @@ describe("validateRecurring", () => {
     const later = accounts.map((a) => ({ ...a, balance_since: "2030-01-01" }));
     expect(validateRecurring(draft, "in", later, TODAY).value).not.toBeNull();
     expect(validateRecurring({ ...draft, day: "32" }, "in", accounts, TODAY).errors.day).toBe("Pick a day from 1 to 31.");
+    const archived = accounts.map((a) => (a.id === "acc-bank" ? { ...a, archived: true } : a));
+    expect(validateRecurring(draft, "in", archived, TODAY).errors.to).toBe("Pick an account.");
     expect(validateRecurring({ ...draft, day: "1.5" }, "in", accounts, TODAY).errors.day).toBeDefined();
   });
 });

@@ -140,10 +140,12 @@ export function TrendChart({
 }) {
   const { theme, colors } = useChartTheme();
   const max = Math.max(1, ...series.map((s) => s.total));
+  // Balances (Money's month-end totals) can be negative; spending never is.
+  const min = Math.min(0, ...series.map((s) => s.total));
   const options: ChartOptions<"bar"> = {
     animation: false,
-    layout: { padding: { top: 18 } },
-    scales: { ...bareScales, y: { ...bareScales.y, suggestedMax: max } },
+    layout: { padding: { top: 18, bottom: min < 0 ? 18 : 0 } },
+    scales: { ...bareScales, y: { ...bareScales.y, suggestedMax: max, suggestedMin: min } },
     onClick: (_, elements) => {
       if (elements[0]) onSelect(series[elements[0].index].key);
     },
@@ -174,8 +176,9 @@ export function TrendChart({
             {
               data: series.map((s) => s.total),
               backgroundColor: series.map((s) => (s.key === selected ? colors.ink : colors.accentPale)),
-              borderRadius: { topLeft: 6, topRight: 6 },
-              borderSkipped: "bottom",
+              // Round the end away from zero, whichever way the bar grows.
+              borderRadius: 6,
+              borderSkipped: "start",
               categoryPercentage: 0.85,
               barPercentage: 0.9,
               minBarLength: 2,
