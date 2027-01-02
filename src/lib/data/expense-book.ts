@@ -22,11 +22,17 @@ import type {
   MoneyMove,
   NewExpense,
   NewMoneyMove,
+  NewRecurringMove,
+  RecurringMove,
 } from "../types";
 import {
   addAccount as addMockAccount,
   addExpenses as addMockExpenses,
   addMove as addMockMove,
+  addRecurring as addMockRecurring,
+  deleteRecurring as deleteMockRecurring,
+  postDueRecurring as postMockRecurring,
+  setRecurringActive as setMockRecurringActive,
   deleteMove as deleteMockMove,
   updateAccount as updateMockAccount,
   updateMove as updateMockMove,
@@ -36,7 +42,7 @@ import {
   usePortalData,
   withSavedSettings,
 } from "./store";
-import { ACCOUNT_COLUMNS, CATEGORY_COLUMNS, EXPENSE_COLUMNS, HISTORY_COLUMNS, MOVE_COLUMNS, SETTINGS_COLUMNS } from "./columns";
+import { ACCOUNT_COLUMNS, CATEGORY_COLUMNS, EXPENSE_COLUMNS, HISTORY_COLUMNS, MOVE_COLUMNS, RECURRING_COLUMNS, SETTINGS_COLUMNS } from "./columns";
 import { fetchAllPages } from "./fetch-all";
 
 export interface ExpenseBook {
@@ -46,6 +52,7 @@ export interface ExpenseBook {
   budgetHistory: BudgetHistoryRow[];
   accounts: Account[];
   moves: MoneyMove[];
+  recurring: RecurringMove[];
 }
 
 export interface ExpenseBookState {
@@ -91,16 +98,20 @@ async function load() {
   loading = true;
   try {
     const supabase = supabaseBrowser();
+    // Post any recurring deposits that came due first, so the moves below include them.
+    // A failure here only delays them to the next load.
+    await supabase.rpc("post_due_recurring_moves");
     // RLS scopes every query to the signed-in user.
-    const [expenses, categories, settings, history, accounts, moves] = await Promise.all([
+    const [expenses, categories, settings, history, accounts, moves, recurring] = await Promise.all([
       loadExpenses(),
       supabase.from("categories").select(CATEGORY_COLUMNS).order("sort_order"),
       supabase.from("expense_settings").select(SETTINGS_COLUMNS).maybeSingle(),
       supabase.from("budget_history").select(HISTORY_COLUMNS).order("effective_month"),
       supabase.from("accounts").select(ACCOUNT_COLUMNS).order("sort_order").order("created_at"),
       loadMoves(),
+      supabase.from("recurring_moves").select(RECURRING_COLUMNS).order("created_at"),
     ]);
-    if (!expenses || categories.error || settings.error || !settings.data || history.error || accounts.error || !moves) {
+    if (!expenses || categories.error || settings.error || !settings.data || history.error || accounts.error || !moves || recurring.error) {
       emit({ book: state.book, error: "Couldn’t load your expenses. Refresh to try again." });
       return;
     }
@@ -112,6 +123,7 @@ async function load() {
         budgetHistory: history.data as BudgetHistoryRow[],
         accounts: accounts.data,
         moves,
+        recurring: recurring.data,
       },
       error: null,
     });
@@ -140,6 +152,8 @@ function useSupabaseExpenseBook(): ExpenseBookState {
 
 function useMockExpenseBook(): ExpenseBookState {
   const data = usePortalData();
+  // Like the database function, post recurring moves that came due.
+  useEffect(() => postMockRecurring(), []);
   return useMemo(
     () => ({
       book: data
@@ -150,6 +164,7 @@ function useMockExpenseBook(): ExpenseBookState {
             budgetHistory: data.budgetHistory,
             accounts: data.accounts,
             moves: data.moves,
+            recurring: data.recurring,
           }
         : null,
       error: null,
@@ -282,5 +297,50 @@ export async function deleteMove(id: string): Promise<boolean> {
   const { error } = await supabaseBrowser().from("money_moves").delete().eq("id", id);
   if (error) return false;
   patchBook((b) => ({ ...b, moves: b.moves.filter((m) => m.id !== id) }));
+  return true;
+}
+
+/** Adds a monthly deposit or transfer; posts it right away if today is its day. False if saving failed. */
+export async function addRecurring(rule: NewRecurringMove): Promise<boolean> {
+  if (!supabaseConfigured) {
+    addMockRecurring(rule);
+    postMockRecurring();
+    return true;
+  }
+  const supabase = supabaseBrowser();
+  const { data, error } = await supabase.from("recurring_moves").insert(rule).select(RECURRING_COLUMNS).single();
+  if (error) return false;
+  const { data: posted } = await supabase.rpc("post_due_recurring_moves");
+  if (posted) {
+    const moves = await loadMoves();
+    const { data: fresh } = await supabase.from("recurring_moves").select(RECURRING_COLUMNS).eq("id", data.id).maybeSingle();
+    patchBook((b) => ({ ...b, moves: moves ?? b.moves, recurring: [...b.recurring, fresh ?? data] }));
+  } else {
+    patchBook((b) => ({ ...b, recurring: [...b.recurring, data] }));
+  }
+  return true;
+}
+
+/** Pauses or resumes a rule (resuming skips the paused months); false if saving failed. */
+export async function setRecurringActive(id: string, active: boolean): Promise<boolean> {
+  if (!supabaseConfigured) {
+    setMockRecurringActive(id, active);
+    return true;
+  }
+  const { data, error } = await supabaseBrowser().from("recurring_moves").update({ active }).eq("id", id).select(RECURRING_COLUMNS).single();
+  if (error) return false;
+  patchBook((b) => ({ ...b, recurring: b.recurring.map((r) => (r.id === id ? data : r)) }));
+  return true;
+}
+
+/** Deletes a rule; the moves it already posted stay. False if deleting failed. */
+export async function deleteRecurring(id: string): Promise<boolean> {
+  if (!supabaseConfigured) {
+    deleteMockRecurring(id);
+    return true;
+  }
+  const { error } = await supabaseBrowser().from("recurring_moves").delete().eq("id", id);
+  if (error) return false;
+  patchBook((b) => ({ ...b, recurring: b.recurring.filter((r) => r.id !== id) }));
   return true;
 }

@@ -45,12 +45,19 @@ describe("digestEmail", () => {
   });
 
   it("lists balances for someone who tracks money, in both bodies", () => {
-    const balances = { total: 12_500, accounts: [{ name: "BDO <savings>", balance: 15_000 }, { name: "Card", balance: -2_500 }] };
+    const balances = {
+      total: 12_500,
+      accounts: [
+        { name: "BDO <savings>", balance: 15_000, belowZero: false },
+        { name: "Card", balance: -2_500, belowZero: true },
+      ],
+    };
     const { html, text } = digestEmail({ ...digest, balances }, "https://portal.example");
     expect(html).toContain("Balances · ₱12,500");
     expect(html).toContain("BDO &lt;savings&gt;");
     expect(text).toContain("BALANCES (₱12,500)");
-    expect(text).toContain("- Card: −₱2,500");
+    expect(text).toContain("- Card: −₱2,500 (below zero)");
+    expect(html).toContain("below zero");
     expect(digestEmail(digest, "https://portal.example").html).not.toContain("Balances");
     expect(digestDataSchema.safeParse({ ...digest, balances }).success).toBe(true);
   });

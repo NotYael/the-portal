@@ -9,7 +9,8 @@ export const EXPENSE_COLUMNS = "id, category_id, amount, spent_on, description, 
 export const CATEGORY_COLUMNS = "id, slug, label, color, is_fixed, monthly_budget, sort_order, archived";
 export const SETTINGS_COLUMNS =
   "monthly_budget, default_account_id, alert_threshold_pct, cycle_start_day, ai_insights_enabled, include_in_digest, rollover_enabled";
-export const ACCOUNT_COLUMNS = "id, name, color, initial_balance, balance_since, sort_order, archived";
+export const ACCOUNT_COLUMNS = "id, name, color, initial_balance, balance_since, sort_order, archived, allow_negative";
+export const RECURRING_COLUMNS = "id, from_account_id, to_account_id, amount, day_of_month, note, next_on, active, created_at";
 export const MOVE_COLUMNS = "id, from_account_id, to_account_id, amount, moved_on, note, created_at";
 export const HISTORY_COLUMNS = "effective_month, monthly_budget, category_budgets";
 

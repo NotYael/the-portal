@@ -18,6 +18,8 @@ export interface Account {
   balance_since: ISODate;
   sort_order: number;
   archived: boolean;
+  /** A credit card may go below zero without a warning. */
+  allow_negative: boolean;
 }
 
 /**
@@ -35,6 +37,22 @@ export interface MoneyMove {
 }
 
 export type NewMoneyMove = Pick<MoneyMove, "from_account_id" | "to_account_id" | "amount" | "moved_on" | "note">;
+
+/** A deposit or transfer that repeats every month on `day_of_month` (29–31 = the month's last day when shorter). */
+export interface RecurringMove {
+  id: string;
+  from_account_id: string | null;
+  to_account_id: string | null;
+  amount: number;
+  day_of_month: number;
+  note: string;
+  /** The next date it posts; the database sets it. */
+  next_on: ISODate;
+  active: boolean;
+  created_at: string;
+}
+
+export type NewRecurringMove = Pick<RecurringMove, "from_account_id" | "to_account_id" | "amount" | "day_of_month" | "note">;
 
 export type CategorySlug =
   | "food"

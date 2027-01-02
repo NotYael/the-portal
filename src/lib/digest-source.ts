@@ -44,6 +44,10 @@ export async function loadDigestSource(
   kind: DigestKind,
   now = Date.now(),
 ): Promise<DigestSource | null> {
+  // Recurring deposits that came due go in first, as when the person opens the page.
+  const posted = await supabase.rpc("post_due_recurring_moves", { p_user: userId });
+  // Not fatal: the digest still goes out, and the page posts them on its next load.
+  if (posted.error) console.error("post_due_recurring_moves failed", userId, posted.error.message);
   // Every expense, not just this month's: rollover budgets look back at earlier months.
   const [expenses, categories, settings, history, goals, journal, jobs, reminders, profile, lastSent, accounts, moves] = await Promise.all([
     fetchAllPages((from, to) =>
@@ -100,11 +104,12 @@ export async function loadDigestSource(
     // No digest yet: the last seven days.
     jobsSince: lastSent.data?.created_at ?? new Date(now - WEEK_MS).toISOString(),
     state: {
-      version: 4,
+      version: 5,
       seededOn: today,
       profile: { name: profile.data?.display_name ?? "", email: "", money_tracking: profile.data?.money_tracking ?? false },
       accounts: accounts.data as Account[],
       moves: moves as MoneyMove[],
+      recurring: [],
       expenses: expenses as Expense[],
       categories: categories.data as Category[],
       settings: settings.data as ExpenseSettings,

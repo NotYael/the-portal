@@ -28,7 +28,7 @@ export const digestDataSchema = z.object({
     })
     .nullable(),
   balances: z
-    .object({ total: z.number(), accounts: z.array(z.object({ name: z.string().max(40), balance: z.number() })).max(30) })
+    .object({ total: z.number(), accounts: z.array(z.object({ name: z.string().max(40), balance: z.number(), belowZero: z.boolean() })).max(30) })
     .nullable(),
   goals: z.object({ onTrack: z.number().int(), total: z.number().int(), behind: z.array(z.string().max(40)).max(20) }),
   jobs: z.object({ fresh: z.number().int(), topMatch: z.number().nullable() }),
@@ -85,14 +85,14 @@ function balancesSection(balances: DigestBalances | null) {
       `<ul style="margin:0;padding-left:20px;">${balances.accounts
         .map(
           (a) =>
-            `<li style="margin:0 0 10px;font-size:15px;line-height:1.5;">${escapeHtml(a.name)} <span style="color:${a.balance < 0 ? C.warnInk : C.muted};">· ${peso(a.balance)}</span></li>`,
+            `<li style="margin:0 0 10px;font-size:15px;line-height:1.5;">${escapeHtml(a.name)} <span style="color:${a.belowZero ? C.warnInk : C.muted};${a.belowZero ? "font-weight:600;" : ""}">· ${peso(a.balance)}${a.belowZero ? " · below zero" : ""}</span></li>`,
         )
         .join("")}</ul>`,
   );
 }
 
 const balanceLines = (balances: DigestBalances | null) =>
-  balances ? ["", `BALANCES (${peso(balances.total)})`, ...balances.accounts.map((a) => `- ${a.name}: ${peso(a.balance)}`)] : [];
+  balances ? ["", `BALANCES (${peso(balances.total)})`, ...balances.accounts.map((a) => `- ${a.name}: ${peso(a.balance)}${a.belowZero ? " (below zero)" : ""}`)] : [];
 
 /** The page around every weekly email: dark header, the sections, then the "Open The Portal" button. */
 function frame(subject: string, title: string, range: string, sections: string[], appUrl: string) {

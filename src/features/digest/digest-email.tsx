@@ -64,7 +64,11 @@ export function DigestEmail({ digest }: { digest: DigestData }) {
           <ul className="m-0 flex list-disc flex-col gap-2.5 pl-5">
             {digest.balances.accounts.map((a) => (
               <li key={a.name} className="text-[15px] leading-normal">
-                {a.name} <span className={a.balance < 0 ? "text-warn-ink" : "text-muted"}>· {peso(a.balance)}</span>
+                {a.name}{" "}
+                <span className={a.belowZero ? "font-semibold text-warn-ink" : "text-muted"}>
+                  · {peso(a.balance)}
+                  {a.belowZero ? " · below zero" : ""}
+                </span>
               </li>
             ))}
           </ul>

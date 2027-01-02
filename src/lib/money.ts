@@ -5,7 +5,9 @@
  * account today doesn't subtract last month's spending. Pure, with tests.
  */
 import type { PortalState } from "./data/portal-state";
-import type { Account, Expense, ExpenseSettings, ISODate, MoneyMove, NewMoneyMove } from "./types";
+import { addDays, addMonths, daysInMonth, lastDayOfMonth, monthKeyOf, monthRange, parseISODate, toISODate } from "./dates";
+import { mediumDate } from "./format";
+import type { Account, Expense, ExpenseSettings, ISODate, MoneyMove, MonthKey, NewMoneyMove, RecurringMove } from "./types";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -91,7 +93,8 @@ export function reorderAccounts(accounts: readonly Account[], id: string, step: 
 /** What the weekly emails show about balances. */
 export interface DigestBalances {
   total: number;
-  accounts: { name: string; balance: number }[];
+  /** `belowZero`: negative and not allowed to be (see Account.allow_negative). */
+  accounts: { name: string; balance: number; belowZero: boolean }[];
 }
 
 /** Each active account's balance for the digest; null unless the person tracks money. Never sent to Gemini. */
@@ -99,5 +102,124 @@ export function digestBalances(state: Pick<PortalState, "profile" | "accounts" |
   const active = activeAccounts(state.accounts);
   if (!state.profile.money_tracking || active.length === 0) return null;
   const balances = accountBalances(state.accounts, state.expenses, state.moves);
-  return { total: totalBalance(state.accounts, balances), accounts: active.map((a) => ({ name: a.name, balance: balances[a.id] })) };
+  return {
+    total: totalBalance(state.accounts, balances),
+    accounts: active.map((a) => ({ name: a.name, balance: balances[a.id], belowZero: balances[a.id] < 0 && !a.allow_negative })),
+  };
+}
+
+/**
+ * A month's money as the balances see it: money added (deposits), spent
+ * (expenses) and the net change of every balance, which also counts money
+ * taken out and transfers with one side untracked. Like the total, only
+ * active accounts count, and only rows on or after their balance date.
+ */
+export function monthCashFlow(
+  accounts: readonly Account[],
+  expenses: readonly Expense[],
+  moves: readonly MoneyMove[],
+  month: MonthKey,
+): { added: number; spent: number; net: number } {
+  const since = new Map(activeAccounts(accounts).map((a) => [a.id, a.balance_since]));
+  const counts = (id: string | null, date: ISODate) => id !== null && since.has(id) && date >= since.get(id)! && monthKeyOf(date) === month;
+  let added = 0;
+  let spent = 0;
+  let net = 0;
+  for (const e of expenses) {
+    if (!counts(e.account_id, e.spent_on)) continue;
+    spent += e.amount;
+    net -= e.amount;
+  }
+  for (const m of moves) {
+    const into = counts(m.to_account_id, m.moved_on);
+    const outOf = counts(m.from_account_id, m.moved_on);
+    if (into && m.from_account_id === null) added += m.amount;
+    if (into) net += m.amount;
+    if (outOf) net -= m.amount;
+  }
+  return { added: round2(added), spent: round2(spent), net: round2(net) };
+}
+
+/**
+ * Why an expense won't change a balance: it's dated before the account's
+ * balance starts. null when it will count (or no account/date yet).
+ */
+export function untrackedNote(accounts: readonly Account[], accountId: string, date: string): string | null {
+  const account = accounts.find((a) => a.id === accountId);
+  if (!account || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= account.balance_since) return null;
+  return `This is before ${account.name}’s balance starts (${mediumDate(account.balance_since)}), so it won’t change that balance.`;
+}
+
+// ---------- recurring moves (the same math as the SQL in *_recurring_moves.sql) ----------
+
+/** `day` in that year/month, clamped to its last day (the 31st in February is the 28th or 29th). */
+function dayInMonth(year: number, month: number, day: number): ISODate {
+  const key = `${year}-${String(month).padStart(2, "0")}`;
+  return toISODate(year, month, Math.min(day, daysInMonth(key)));
+}
+
+/** The occurrence in the month after `after`'s month. */
+export function nextRecurrence(after: ISODate, day: number): ISODate {
+  const { year, month } = parseISODate(after);
+  return month === 12 ? dayInMonth(year + 1, 1, day) : dayInMonth(year, month + 1, day);
+}
+
+/** The first occurrence on or after `date`. */
+export function firstRecurrence(date: ISODate, day: number): ISODate {
+  const { year, month } = parseISODate(date);
+  const here = dayInMonth(year, month, day);
+  return here >= date ? here : nextRecurrence(date, day);
+}
+
+/**
+ * Demo mode's post_due_recurring_moves: the moves every active rule owes up to
+ * today (at most 24 per rule), and each rule with next_on moved past today.
+ */
+export function dueRecurringMoves(rules: readonly RecurringMove[], today: ISODate): { moves: NewMoneyMove[]; rules: RecurringMove[] } {
+  const moves: NewMoneyMove[] = [];
+  const next = rules.map((r) => {
+    if (!r.active || r.next_on > today) return r;
+    let due = r.next_on;
+    for (let posted = 0; due <= today && posted < 24; posted++) {
+      moves.push({ from_account_id: r.from_account_id, to_account_id: r.to_account_id, amount: r.amount, moved_on: due, note: r.note });
+      due = nextRecurrence(due, r.day_of_month);
+    }
+    return { ...r, next_on: due <= today ? firstRecurrence(addDays(today, 1), r.day_of_month) : due };
+  });
+  return { moves, rules: next };
+}
+
+// ---------- balance over time ----------
+
+/**
+ * The total at the end of each month, as the Money page would have shown it
+ * then: an account counts from its balance date, with what happened up to
+ * that month's last day. Active accounts only, like the total.
+ */
+export function balanceAtMonthEnds(
+  accounts: readonly Account[],
+  expenses: readonly Expense[],
+  moves: readonly MoneyMove[],
+  months: readonly MonthKey[],
+): { key: MonthKey; total: number }[] {
+  const active = activeAccounts(accounts);
+  return months.map((key) => {
+    const end = lastDayOfMonth(key);
+    const open = active.filter((a) => a.balance_since <= end);
+    const balances = accountBalances(
+      open,
+      expenses.filter((e) => e.spent_on <= end),
+      moves.filter((m) => m.moved_on <= end),
+    );
+    return { key, total: totalBalance(open, balances) };
+  });
+}
+
+/** Up to six months ending at `month`, starting no earlier than the first balance date. */
+export function balanceMonths(accounts: readonly Account[], month: MonthKey): MonthKey[] {
+  const starts = activeAccounts(accounts).map((a) => monthKeyOf(a.balance_since));
+  if (starts.length === 0) return [];
+  const first = starts.sort()[0];
+  const from = addMonths(month, -5) > first ? addMonths(month, -5) : first;
+  return from > month ? [] : monthRange(from, month);
 }

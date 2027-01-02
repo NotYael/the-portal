@@ -2,17 +2,29 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { BarLabelButtons } from "@/components/charts/bar-labels";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dot } from "@/components/ui/dot";
 import { Field, Select, TextInput } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { addMove, deleteMove, updateMove } from "@/lib/data/expense-book";
+import { addExpenses, addMove, deleteMove, updateMove } from "@/lib/data/expense-book";
 import { monthKeyOf } from "@/lib/dates";
-import { groupThousands, monthLong, peso, pesoExact, shortDate } from "@/lib/format";
-import { accountBalances, accountChoices, activeAccounts, balanceCorrection, totalBalance } from "@/lib/money";
+import { groupThousands, monthLong, monthShortMaybeYear, monthShortYear, peso, pesoExact, shortDate } from "@/lib/format";
+import {
+  accountBalances,
+  accountChoices,
+  activeAccounts,
+  balanceAtMonthEnds,
+  balanceCorrection,
+  balanceMonths,
+  monthCashFlow,
+  totalBalance,
+} from "@/lib/money";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
 import type { Account, Expense, ISODate, MoneyMove, MonthKey } from "@/lib/types";
+import { TrendChart } from "../expenses/charts";
+import { validateAmount } from "../expenses/expense-draft";
 import { moveKind, parseBalance, validateMove, type MoveDraft, type MoveErrors, type MoveKind } from "./money-drafts";
 
 /** The open form: a new move of a kind, a move being edited, or a balance correction. */
@@ -31,6 +43,8 @@ export function MoneyPanel({
   moves,
   month,
   today,
+  feeCategoryId,
+  onSelectMonth,
 }: {
   accounts: Account[];
   expenses: Expense[];
@@ -38,12 +52,16 @@ export function MoneyPanel({
   /** The month whose moves are listed; null in the year view. */
   month: MonthKey | null;
   today: ISODate;
+  /** Where a transfer fee goes as an expense (the "Other" category); null hides the fee field. */
+  feeCategoryId: string | null;
+  onSelectMonth: (key: MonthKey) => void;
 }) {
   const hidden = useAmountsHidden();
   const [open, setOpen] = useState<Open | null>(null);
   const active = activeAccounts(accounts);
   const balances = accountBalances(accounts, expenses, moves);
   const total = totalBalance(accounts, balances);
+  const flow = month ? monthCashFlow(accounts, expenses, moves, month) : null;
   const show = (next: Opening) => {
     setOpen((o) => ({ ...next, key: (o?.key ?? 0) + 1 }));
     requestAnimationFrame(() => document.getElementById("money-form")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
@@ -61,7 +79,7 @@ export function MoneyPanel({
           <h2 id="money-title" className="m-0 font-display text-xl font-bold">
             Your money
           </h2>
-          <span className={`font-mono text-[28px] leading-tight ${total < 0 ? "text-warn-ink" : ""}`}>{peso(total)}</span>
+          <span className={`font-mono text-[28px] leading-tight ${!hidden && total < 0 ? "text-warn-ink" : ""}`}>{peso(total)}</span>
           <span className="text-[13px] text-muted">
             Across {active.length} account{active.length === 1 ? "" : "s"} ·{" "}
             <Link href="/settings" className="text-muted underline hover:text-ink">
@@ -84,6 +102,27 @@ export function MoneyPanel({
         )}
       </div>
 
+      {flow && month ? (
+        <dl aria-label={`Money in ${monthLong(month)}`} className="m-0 grid grid-cols-3 gap-2.5 rounded-[12px] bg-bg px-3.5 py-3 text-[13px]">
+          <div>
+            <dt className="text-muted">Added in {monthLong(month)}</dt>
+            <dd className="m-0 font-mono text-base">{peso(flow.added)}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Spent</dt>
+            <dd className="m-0 font-mono text-base">{peso(flow.spent)}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Net change</dt>
+            {/* The sign and color would give the amount away while it's hidden. */}
+            <dd className={`m-0 font-mono text-base ${hidden ? "" : flow.net < 0 ? "text-warn-ink" : "text-accent-ink"}`}>
+              {!hidden && flow.net > 0 ? "+" : ""}
+              {peso(flow.net)}
+            </dd>
+          </div>
+        </dl>
+      ) : null}
+
       {active.length === 0 ? (
         <p className="m-0 text-sm text-muted">
           You have no accounts yet. <Link href="/settings">Add one in Settings</Link> to start tracking.
@@ -96,7 +135,13 @@ export function MoneyPanel({
                 <Dot color={a.color} />
                 <span className="truncate">{a.name}</span>
               </span>
-              <span className={`font-mono text-lg ${balances[a.id] < 0 ? "text-warn-ink" : ""}`}>{peso(balances[a.id])}</span>
+              {/* A credit card may go below zero; any other account gets a warning. Both give the amount away, so not while hidden. */}
+              <span className={`font-mono text-lg ${!hidden && balances[a.id] < 0 && !a.allow_negative ? "text-warn-ink" : ""}`}>
+                {peso(balances[a.id])}
+              </span>
+              {!hidden && balances[a.id] < 0 && !a.allow_negative ? (
+                <span className="text-xs font-semibold text-warn-ink">Below zero</span>
+              ) : null}
               {hidden ? null : (
                 <button
                   type="button"
@@ -119,9 +164,22 @@ export function MoneyPanel({
               <CorrectionForm key={open.key} account={correcting} balance={balances[correcting.id]} today={today} onDone={close} />
             ) : null
           ) : (
-            <MoveForm key={open.key} kind={open.kind} editing={open.editing} accounts={accounts} today={today} onDone={close} />
+            <MoveForm
+              key={open.key}
+              kind={open.kind}
+              editing={open.editing}
+              accounts={accounts}
+              today={today}
+              feeCategoryId={feeCategoryId}
+              onDone={close}
+            />
           )}
         </div>
+      ) : null}
+
+      {month ? (
+        // Remount on the switch so the chart redraws its value labels (they're drawn once per chart).
+        <BalanceTrend key={hidden ? "hidden" : "shown"} accounts={accounts} expenses={expenses} moves={moves} month={month} onSelectMonth={onSelectMonth} />
       ) : null}
 
       {month ? (
@@ -142,12 +200,14 @@ function MoveForm({
   editing,
   accounts,
   today,
+  feeCategoryId,
   onDone,
 }: {
   kind: MoveKind;
   editing: MoneyMove | null;
   accounts: Account[];
   today: ISODate;
+  feeCategoryId: string | null;
   onDone: () => void;
 }) {
   const toast = useToast();
@@ -167,6 +227,10 @@ function MoveForm({
   const [errors, setErrors] = useState<MoveErrors>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // A new transfer can carry a fee (InstaPay, ATM): it's logged as an expense from the "from" account.
+  const withFee = kind === "transfer" && !editing && feeCategoryId !== null;
+  const [fee, setFee] = useState("");
+  const [feeError, setFeeError] = useState<string | null>(null);
   const set = <K extends keyof MoveDraft>(key: K, value: MoveDraft[K]) => setDraft({ ...draft, [key]: value });
   const id = (name: string) => `move-${name}`;
 
@@ -174,17 +238,33 @@ function MoveForm({
     event.preventDefault();
     if (saving) return;
     const { errors, value } = validateMove(draft, kind, accounts, today, keep, editing?.moved_on);
+    const feeAmount = withFee && fee.trim() ? validateAmount(fee) : { amount: null };
     setErrors(errors);
-    if (!value) return;
+    setFeeError(feeAmount.error ?? null);
+    if (!value || feeAmount.error) return;
     setSaving(true);
     setSaveError(null);
     const saved = editing ? await updateMove(editing.id, value) : await addMove(value);
-    setSaving(false);
     if (!saved) {
+      setSaving(false);
       setSaveError("Couldn’t save that. Try again.");
       return;
     }
     const name = (accountId: string | null) => accounts.find((a) => a.id === accountId)?.name ?? "";
+    if (feeAmount.amount !== null && feeCategoryId && value.from_account_id) {
+      const feeSaved = await addExpenses([
+        {
+          category_id: feeCategoryId,
+          amount: feeAmount.amount,
+          spent_on: value.moved_on,
+          description: `Transfer fee (${name(value.from_account_id)} → ${name(value.to_account_id)})`.slice(0, 200),
+          account_id: value.from_account_id,
+          source: "manual",
+        },
+      ]);
+      if (!feeSaved) toast("The transfer is saved, but the fee isn’t. Add it as an expense.");
+    }
+    setSaving(false);
     toast(
       editing
         ? "Saved your changes"
@@ -232,6 +312,19 @@ function MoveForm({
             className="font-mono"
           />
         </Field>
+        {withFee ? (
+          <Field id={id("fee")} label="Fee (₱, optional)" error={feeError} hint="Logged as an expense from the From account.">
+            <TextInput
+              id={id("fee")}
+              inputMode="decimal"
+              placeholder="e.g. 15"
+              value={fee}
+              onChange={(e) => setFee(e.target.value)}
+              invalid={!!feeError}
+              className="font-mono"
+            />
+          </Field>
+        ) : null}
         <Field id={id("date")} label="Date" error={errors.moved_on}>
           <TextInput
             id={id("date")}
@@ -412,6 +505,46 @@ function MoveList({
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** The total at each month end, for up to six months: the same bars as Expenses' trend, tap one to open it. */
+function BalanceTrend({
+  accounts,
+  expenses,
+  moves,
+  month,
+  onSelectMonth,
+}: {
+  accounts: Account[];
+  expenses: Expense[];
+  moves: MoneyMove[];
+  month: MonthKey;
+  onSelectMonth: (key: MonthKey) => void;
+}) {
+  const months = balanceMonths(accounts, month);
+  if (months.length < 2) return null;
+  const series = balanceAtMonthEnds(accounts, expenses, moves, months);
+  const spansYears = months[0].slice(0, 4) !== months[months.length - 1].slice(0, 4);
+  return (
+    <div className="flex flex-col gap-1">
+      <h3 className="m-0 text-[15px] font-semibold">Total at each month end</h3>
+      <TrendChart
+        series={series}
+        selected={month}
+        onSelect={onSelectMonth}
+        ariaLabel={`Total at each month end: ${series.map((s) => `${monthShortYear(s.key)} ${peso(s.total)}`).join(", ")}`}
+      />
+      <BarLabelButtons
+        items={series.map((s) => ({
+          key: s.key,
+          label: monthShortMaybeYear(s.key, spansYears),
+          ariaLabel: `Open ${monthLong(s.key)}: ${peso(s.total)} at month end`,
+          selected: s.key === month,
+          onClick: () => onSelectMonth(s.key),
+        }))}
+      />
     </div>
   );
 }

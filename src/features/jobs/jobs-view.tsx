@@ -10,6 +10,7 @@ import { AGENT_WORKFLOW_URL, agentHealth } from "@/lib/agent-health";
 import { daysBetween, todayInManila } from "@/lib/dates";
 import { setJobStatus, useJobBoard } from "@/lib/data/job-board";
 import { useNow, useToday } from "@/lib/data/store";
+import { groupByFoundDay, sortJobs, type JobOrder } from "@/lib/job-order";
 import { jobCounts } from "@/lib/portal-summary";
 import type { ISODate, JobMatch, JobStatus } from "@/lib/types";
 import { AgentStatus } from "./agent-status";
@@ -19,6 +20,17 @@ const FILTERS = [
   { id: "80", label: "80%+ match", test: (j: JobMatch) => j.match_pct >= 80 },
   { id: "salary", label: "Shows salary", test: (j: JobMatch) => Boolean(j.salary) },
 ] as const;
+
+const ORDER_KEY = "the-portal.jobs-order";
+
+/** The order you last picked, per browser. */
+function readOrder(): JobOrder {
+  try {
+    return window.localStorage.getItem(ORDER_KEY) === "newest" ? "newest" : "match";
+  } catch {
+    return "match";
+  }
+}
 
 function foundLabel(foundAt: string, today: ISODate) {
   const days = daysBetween(todayInManila(new Date(foundAt)), today);
@@ -31,6 +43,15 @@ export function JobsView() {
   const now = useNow();
   const toast = useToast();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
+  const [order, setOrderState] = useState<JobOrder>(readOrder);
+  const setOrder = (next: JobOrder) => {
+    setOrderState(next);
+    try {
+      window.localStorage.setItem(ORDER_KEY, next);
+    } catch {
+      // Private mode: remember it for this visit only.
+    }
+  };
 
   if (!today || !now) return <PageSkeleton cards={4} label="Loading job matches" />;
   if (!board) {
@@ -47,10 +68,9 @@ export function JobsView() {
 
   const counts = jobCounts(board.jobs);
   const test = FILTERS.find((f) => f.id === filter)!.test;
-  const byMatch = (a: JobMatch, b: JobMatch) => b.match_pct - a.match_pct;
-  const fresh = board.jobs.filter((j) => j.status === "new" && test(j)).sort(byMatch);
-  const saved = board.jobs.filter((j) => j.status === "saved" && test(j)).sort(byMatch);
-  const active = board.jobs.filter((j) => (j.status === "applied" || j.status === "interviewing") && test(j)).sort(byMatch);
+  const fresh = sortJobs(board.jobs.filter((j) => j.status === "new" && test(j)), order);
+  const saved = sortJobs(board.jobs.filter((j) => j.status === "saved" && test(j)), order);
+  const active = sortJobs(board.jobs.filter((j) => (j.status === "applied" || j.status === "interviewing") && test(j)), order);
 
   const move = async (job: JobMatch, status: JobStatus, message: string) => {
     toast((await setJobStatus(job, status)) ? message : `Couldn’t update ${job.title}. Try again.`);
@@ -139,15 +159,34 @@ export function JobsView() {
           <h2 id="matches-title" className="m-0 font-display text-xl font-bold">
             New matches
           </h2>
-          <div role="group" aria-label="Filter matches" className="flex flex-wrap gap-1.5">
-            {FILTERS.map((f) => (
-              <FilterChip key={f.id} pressed={filter === f.id} onClick={() => setFilter(f.id)}>
-                {f.label}
+          <div className="flex flex-wrap gap-3">
+            <div role="group" aria-label="Order" className="flex flex-wrap gap-1.5">
+              <FilterChip pressed={order === "match"} onClick={() => setOrder("match")}>
+                Best match
               </FilterChip>
-            ))}
+              <FilterChip pressed={order === "newest"} onClick={() => setOrder("newest")}>
+                Newest
+              </FilterChip>
+            </div>
+            <div role="group" aria-label="Filter matches" className="flex flex-wrap gap-1.5">
+              {FILTERS.map((f) => (
+                <FilterChip key={f.id} pressed={filter === f.id} onClick={() => setFilter(f.id)}>
+                  {f.label}
+                </FilterChip>
+              ))}
+            </div>
           </div>
         </div>
-        {fresh.length ? (
+        {fresh.length && order === "newest" ? (
+          groupByFoundDay(fresh, today).map((g) => (
+            <section key={g.day} aria-label={`Found ${g.label}`}>
+              <h3 className="m-0 border-t border-divider pt-4 pb-1 text-[13px] font-semibold tracking-[0.06em] text-muted uppercase">
+                {g.label} · {g.jobs.length}
+              </h3>
+              <ul className="m-0 list-none p-0">{g.jobs.map(row)}</ul>
+            </section>
+          ))
+        ) : fresh.length ? (
           <ul className="m-0 list-none p-0">{fresh.map(row)}</ul>
         ) : (
           <p className="m-0 border-t border-divider py-6 text-sm text-muted">

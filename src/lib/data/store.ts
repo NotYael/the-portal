@@ -10,6 +10,7 @@
 import { useSyncExternalStore } from "react";
 import { firstDayOfMonth, monthKeyOf, todayInManila } from "../dates";
 import { withSubgoals } from "../goal-progress";
+import { dueRecurringMoves, firstRecurrence } from "../money";
 import type {
   CategorySlug,
   Expense,
@@ -20,7 +21,9 @@ import type {
   JournalEntry,
   NewExpense,
   NewMoneyMove,
+  NewRecurringMove,
   Account,
+  RecurringMove,
 } from "../types";
 import type { PortalState } from "./portal-state";
 import { seedAgentRuns, seedJobs, seedMoney, seedPortal, seedSubgoals } from "./seed";
@@ -31,10 +34,11 @@ let state: PortalState | null = null;
 const listeners = new Set<() => void>();
 
 /** What older versions of the app may have saved. */
-type StoredState = Omit<PortalState, "version" | "goals" | "expenses" | "settings" | "accounts" | "moves"> & {
-  version: 1 | 2 | 3 | 4;
+type StoredState = Omit<PortalState, "version" | "goals" | "expenses" | "settings" | "accounts" | "moves" | "recurring"> & {
+  version: 1 | 2 | 3 | 4 | 5;
   goals: (Omit<Goal, "subgoals"> & { subgoals?: GoalSubgoal[] })[];
-  accounts?: PortalState["accounts"];
+  accounts?: (Omit<Account, "allow_negative"> & { allow_negative?: boolean })[];
+  recurring?: RecurringMove[];
   moves?: PortalState["moves"];
   // Before v4 an expense said how it was paid: "gcash" | "card" | "cash" | "bank".
   expenses: (Omit<Expense, "account_id"> & { account_id?: string; payment_method?: string })[];
@@ -61,6 +65,10 @@ function upgrade(stored: StoredState, today: string): PortalState {
       settings: { ...settings, default_account_id: `acc-${default_payment_method ?? "gcash"}` },
     };
   }
+  // v5 adds recurring moves and lets an account go below zero.
+  if (state.version === 4) {
+    state = { ...state, version: 5, recurring: [], accounts: (state.accounts ?? []).map((a) => ({ ...a, allow_negative: a.allow_negative ?? false })) };
+  }
   return state as PortalState;
 }
 
@@ -69,8 +77,8 @@ function load(): PortalState {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as StoredState;
-      if (parsed?.version === 4) return parsed as PortalState;
-      if (parsed?.version === 1 || parsed?.version === 2 || parsed?.version === 3) {
+      if (parsed?.version === 5) return parsed as PortalState;
+      if (parsed?.version === 1 || parsed?.version === 2 || parsed?.version === 3 || parsed?.version === 4) {
         const upgraded = upgrade(parsed, todayInManila());
         save(upgraded);
         return upgraded;
@@ -234,6 +242,36 @@ export function updateMove(id: string, patch: NewMoneyMove) {
 
 export function deleteMove(id: string) {
   update((s) => ({ ...s, moves: s.moves.filter((m) => m.id !== id) }));
+}
+
+export function addRecurring(rule: NewRecurringMove) {
+  const next_on = firstRecurrence(todayInManila(), rule.day_of_month);
+  update((s) => ({ ...s, recurring: [...s.recurring, { ...rule, id: crypto.randomUUID(), next_on, active: true, created_at: now() }] }));
+}
+
+/** Resuming skips the paused months, like the database trigger. */
+export function setRecurringActive(id: string, active: boolean) {
+  const today = todayInManila();
+  update((s) => ({
+    ...s,
+    recurring: s.recurring.map((r) =>
+      r.id !== id || r.active === active
+        ? r
+        : { ...r, active, next_on: active ? [r.next_on, firstRecurrence(today, r.day_of_month)].sort()[1] : r.next_on },
+    ),
+  }));
+}
+
+export function deleteRecurring(id: string) {
+  update((s) => ({ ...s, recurring: s.recurring.filter((r) => r.id !== id) }));
+}
+
+/** Demo mode's post_due_recurring_moves. */
+export function postDueRecurring() {
+  const due = dueRecurringMoves(getSnapshot().recurring, todayInManila());
+  if (due.moves.length === 0) return;
+  const stamp = now();
+  update((s) => ({ ...s, recurring: due.rules, moves: [...s.moves, ...due.moves.map((m) => ({ ...m, id: crypto.randomUUID(), created_at: stamp }))] }));
 }
 
 export function setMoneyTracking(on: boolean) {

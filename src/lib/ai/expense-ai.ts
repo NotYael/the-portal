@@ -23,7 +23,8 @@ import {
   type MonthStats,
 } from "../expense-stats";
 import { monthLong, monthShortYear, WEEKDAYS_LONG } from "../format";
-import type { Account, CategorySlug, ISODate } from "../types";
+import { accountBalances, activeAccounts } from "../money";
+import type { Account, CategorySlug, ISODate, MoneyMove } from "../types";
 import type { TimeLimit } from "./gemini";
 
 export const MAX_QUESTION_LENGTH = 300;
@@ -262,13 +263,33 @@ export const askDataSchema = z.object({
   recentMonths: z
     .array(z.object({ month: label, total: money, byCategory: z.array(z.object({ name: label, total: money })).max(20) }))
     .max(6),
+  /** With money tracking on: today's balances and the month's deposits, transfers and money out. */
+  money: z
+    .object({
+      balances: z.array(z.object({ account: label, balance: z.number().finite().min(-1e13).max(1e13) })).max(30),
+      moves: z
+        .array(
+          z.object({
+            date: z.string().max(10),
+            kind: z.enum(["in", "out", "transfer"]),
+            from: label.nullable(),
+            to: label.nullable(),
+            amount: z.number().finite().min(0).max(1e10),
+            note: z.string().max(80),
+          }),
+        )
+        .max(500),
+    })
+    .nullable()
+    .default(null),
 });
 export type AskData = z.infer<typeof askDataSchema>;
 
 export const askRequest = z.object({ question: z.string().trim().min(1).max(MAX_QUESTION_LENGTH), data: askDataSchema });
 
 /** The selected month's rows plus six months of totals: what Ask sends, and only when you ask. */
-export function askData(stats: MonthStats, input: MonthInput, accounts: readonly Account[]): AskData {
+/** `moves`: the person's money moves when they track money, else null (then Ask only sees spending). */
+export function askData(stats: MonthStats, input: MonthInput, accounts: readonly Account[], moves: readonly MoneyMove[] | null = null): AskData {
   const names = new Map(input.categories.map((c) => [c.id, c.label]));
   const accountNames = new Map(accounts.map((a) => [a.id, a.name]));
   const groups = new Map<string, { description: string; count: number; total: number }>();
@@ -302,6 +323,29 @@ export function askData(stats: MonthStats, input: MonthInput, accounts: readonly
         byCategory: categoryTotals(rows, input.categories).map((c) => ({ name: c.category.label, total: whole(c.total) })),
       };
     }),
+    money: moves
+      ? {
+          balances: (() => {
+            const balances = accountBalances(accounts, input.expenses, moves);
+            return activeAccounts(accounts)
+              .slice(0, 30)
+              .map((a) => ({ account: a.name, balance: balances[a.id] }));
+          })(),
+          moves: moves
+            .filter((m) => m.moved_on.startsWith(stats.month))
+            .sort((a, b) => a.moved_on.localeCompare(b.moved_on))
+            // The latest 200 keep a busy month under the route's body limit.
+            .slice(-200)
+            .map((m) => ({
+              date: m.moved_on,
+              kind: m.from_account_id === null ? ("in" as const) : m.to_account_id === null ? ("out" as const) : ("transfer" as const),
+              from: m.from_account_id ? (accountNames.get(m.from_account_id) ?? null) : null,
+              to: m.to_account_id ? (accountNames.get(m.to_account_id) ?? null) : null,
+              amount: m.amount,
+              note: m.note.slice(0, 80),
+            })),
+        }
+      : null,
   };
 }
 
@@ -310,6 +354,7 @@ export const CANT_TELL = "I can't tell from your data.";
 export const ASK_SYSTEM = `You answer one question about a person's spending, using only the data you're given. Amounts are Philippine pesos.
 - Answer in at most 80 words, and include the ₱ figure(s) that answer it, written like ₱1,240.
 - The data has the month's expenses (one row each), totals per description, and totals for recent months.
+  When "money" is given it also has today's balance per account and the month's deposits (kind in), transfers and money taken out (kind out); transfers aren't spending.
   When you add rows up, check the sum twice.
 - If the data doesn't cover the question, reply exactly: "${CANT_TELL}"
 - Describe the spending only: no financial advice.`;

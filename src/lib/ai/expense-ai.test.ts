@@ -120,6 +120,23 @@ describe("askData", () => {
     expect(askDataSchema.safeParse(data).success).toBe(true);
   });
 
+  it("adds balances and the month's moves only for someone who tracks money", () => {
+    const seed = seedPortal(TODAY);
+    expect(data.money).toBeNull();
+    const withMoney = askData(stats, input, seed.accounts, seed.moves);
+    expect(withMoney.money?.balances.map((b) => b.account)).toEqual(["GCash", "Card", "Cash", "Bank"]);
+    expect(askDataSchema.safeParse(withMoney).success).toBe(true);
+  });
+
+  it("keeps a busy month's moves within the route's limits", () => {
+    const seed = seedPortal(TODAY);
+    const many = Array.from({ length: 600 }, (_, i) => ({ ...seed.moves[0], id: `m${i}`, moved_on: `${stats.month}-0${(i % 9) + 1}`, amount: 9e9, note: "x".repeat(200) }));
+    const big = askData(stats, input, seed.accounts, many);
+    expect(big.money?.moves).toHaveLength(200);
+    expect(askDataSchema.safeParse(big).success).toBe(true);
+    expect(JSON.stringify(big).length).toBeLessThan(256 * 1024);
+  });
+
   it("names the account each expense was paid with", () => {
     expect(new Set(data.expenses.map((e) => e.paidWith))).toEqual(new Set(["GCash", "Card", "Cash", "Bank"]));
   });

@@ -20,6 +20,7 @@ export type Database = {
     Tables: {
       accounts: {
         Row: {
+          allow_negative: boolean
           archived: boolean
           balance_since: string
           color: string
@@ -33,6 +34,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          allow_negative?: boolean
           archived?: boolean
           balance_since?: string
           color: string
@@ -45,6 +47,7 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          allow_negative?: boolean
           archived?: boolean
           balance_since?: string
           color?: string
@@ -688,6 +691,61 @@ export type Database = {
         }
         Relationships: []
       }
+      recurring_moves: {
+        Row: {
+          active: boolean
+          amount: number
+          created_at: string
+          day_of_month: number
+          from_account_id: string | null
+          id: string
+          next_on: string
+          note: string
+          to_account_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          amount: number
+          created_at?: string
+          day_of_month: number
+          from_account_id?: string | null
+          id?: string
+          next_on?: string
+          note?: string
+          to_account_id?: string | null
+          user_id?: string
+        }
+        Update: {
+          active?: boolean
+          amount?: number
+          created_at?: string
+          day_of_month?: number
+          from_account_id?: string | null
+          id?: string
+          next_on?: string
+          note?: string
+          to_account_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recurring_moves_user_id_from_account_id_fkey"
+            columns: ["user_id", "from_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["user_id", "id"]
+          },
+          {
+            foreignKeyName: "recurring_moves_user_id_to_account_id_fkey"
+            columns: ["user_id", "to_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["user_id", "id"]
+          },
+        ]
+      }
       reminders: {
         Row: {
           created_at: string
@@ -743,6 +801,10 @@ export type Database = {
           p_year: number
         }
         Returns: string
+      }
+      post_due_recurring_moves: {
+        Args: { p_user?: string }
+        Returns: number
       }
       save_expense_settings: {
         Args: {

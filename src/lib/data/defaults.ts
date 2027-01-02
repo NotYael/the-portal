@@ -26,10 +26,10 @@ export const DEFAULT_CATEGORY_BUDGETS: Record<CategorySlug, number> = {
 /** The 4 accounts the signup trigger seeds (supabase/migrations/*_money_tracking.sql); demo ids. */
 export function defaultAccounts(balanceSince: ISODate): Account[] {
   return [
-    { id: "acc-gcash", name: "GCash", color: "#2F5BFF", initial_balance: 0, balance_since: balanceSince, sort_order: 1, archived: false },
-    { id: "acc-card", name: "Card", color: "#9B4DCA", initial_balance: 0, balance_since: balanceSince, sort_order: 2, archived: false },
-    { id: "acc-cash", name: "Cash", color: "#2E9E5B", initial_balance: 0, balance_since: balanceSince, sort_order: 3, archived: false },
-    { id: "acc-bank", name: "Bank", color: "#E0661F", initial_balance: 0, balance_since: balanceSince, sort_order: 4, archived: false },
+    { id: "acc-gcash", name: "GCash", color: "#2F5BFF", initial_balance: 0, balance_since: balanceSince, sort_order: 1, archived: false, allow_negative: false },
+    { id: "acc-card", name: "Card", color: "#9B4DCA", initial_balance: 0, balance_since: balanceSince, sort_order: 2, archived: false, allow_negative: false },
+    { id: "acc-cash", name: "Cash", color: "#2E9E5B", initial_balance: 0, balance_since: balanceSince, sort_order: 3, archived: false, allow_negative: false },
+    { id: "acc-bank", name: "Bank", color: "#E0661F", initial_balance: 0, balance_since: balanceSince, sort_order: 4, archived: false, allow_negative: false },
   ];
 }
 

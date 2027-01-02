@@ -11,7 +11,8 @@ import { PageSkeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { hourInManila, monthKeyOf, parseISODate } from "@/lib/dates";
 import { agentHealth } from "@/lib/agent-health";
-import { useExpenseBook } from "@/lib/data/expense-book";
+import { useExpenseBook, type ExpenseBook } from "@/lib/data/expense-book";
+import { accountBalances, activeAccounts, totalBalance } from "@/lib/money";
 import { setSubgoalDone, useGoals } from "@/lib/data/goals";
 import { useJobBoard } from "@/lib/data/job-board";
 import { useJournal } from "@/lib/data/journal";
@@ -90,6 +91,8 @@ export function HomeView() {
   const spentToday = sumAmounts(data.expenses.filter((e) => e.spent_on === today));
   const byId = new Map(data.categories.map((c) => [c.id, c]));
   const usage = stats.usage;
+  // Money tracking adds a balance card, the same total as the Money page.
+  const money = profile.moneyTracking && profile.tools.includes("expenses") ? moneyTotal(data) : null;
   const pipeline = (["saved", "applied", "interviewing"] as const).filter((s) => counts[s] > 0).map((s) => `${counts[s]} ${s}`);
 
   return (
@@ -119,6 +122,13 @@ export function HomeView() {
       <BudgetAlert stats={stats} thresholdPct={data.settings.alert_threshold_pct} />
 
       <section aria-label="At a glance" className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-3 sm:gap-4">
+        {money ? (
+          <SummaryCard href="/expenses" label="Your money" value={peso(money.total)}>
+            <span className="text-[13px] text-muted">
+              Across {money.count} account{money.count === 1 ? "" : "s"}
+            </span>
+          </SummaryCard>
+        ) : null}
         <SummaryCard href="/expenses" label={`Spent in ${MONTHS_LONG[month - 1]}`} value={peso(stats.total)}>
           {usage.ratio !== null ? (
             <>
@@ -360,6 +370,13 @@ function DueReminders({ reminders, today }: { reminders: Reminder[]; today: ISOD
       </ul>
     </Panel>
   );
+}
+
+function moneyTotal(data: Pick<ExpenseBook, "accounts" | "expenses" | "moves">) {
+  return {
+    total: totalBalance(data.accounts, accountBalances(data.accounts, data.expenses, data.moves)),
+    count: activeAccounts(data.accounts).length,
+  };
 }
 
 function SummaryCard({ href, label, value, children }: { href: string; label: string; value: string; children: ReactNode }) {

@@ -1,7 +1,8 @@
 "use client";
 
 import { Field, Select, TextInput } from "@/components/ui/field";
-import { accountChoices } from "@/lib/money";
+import { useProfile } from "@/lib/data/profile";
+import { accountChoices, untrackedNote } from "@/lib/money";
 import type { Account, Category, ISODate } from "@/lib/types";
 import type { DraftErrors, ExpenseDraft } from "./expense-draft";
 
@@ -22,6 +23,8 @@ export function ExpenseFields({
   today: ISODate;
   onChange: (next: ExpenseDraft) => void;
 }) {
+  const tracking = useProfile().profile?.moneyTracking ?? false;
+  const note = tracking ? untrackedNote(accounts, draft.account_id, draft.spent_on) : null;
   const set = <K extends keyof ExpenseDraft>(key: K, value: ExpenseDraft[K]) => onChange({ ...draft, [key]: value });
   const id = (name: string) => `${idPrefix}-${name}`;
   return (
@@ -56,7 +59,7 @@ export function ExpenseFields({
           invalid={!!errors.spent_on}
         />
       </Field>
-      <Field id={id("pay")} label="Paid with" error={errors.account_id}>
+      <Field id={id("pay")} label="Paid with" error={errors.account_id} hint={note}>
         <Select id={id("pay")} value={draft.account_id} onChange={(e) => set("account_id", e.target.value)}>
           {accountChoices(accounts, draft.account_id).map((a) => (
             <option key={a.id} value={a.id}>

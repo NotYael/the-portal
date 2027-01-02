@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
-import { deleteExpense, updateExpense } from "@/lib/data/expense-book";
+import { addExpenses, deleteExpense, updateExpense } from "@/lib/data/expense-book";
 import { mediumDate } from "@/lib/format";
 import type { Account, Category, Expense, ISODate } from "@/lib/types";
 import { draftFromExpense, validateDraft, type DraftErrors, type ExpenseDraft } from "./expense-draft";
@@ -81,7 +81,14 @@ export function EditDrawer({
       setSaveError("Couldn’t delete the expense. Try again.");
       return;
     }
-    toast("Expense deleted");
+    const { category_id, amount, spent_on, description, account_id, source } = expense;
+    toast(`Deleted ${description}`, {
+      label: "Undo",
+      onClick: () =>
+        void addExpenses([{ category_id, amount, spent_on, description, account_id, source }]).then((restored) => {
+          if (!restored) toast("Couldn’t restore that expense. Add it again.");
+        }),
+    });
     close();
   };
 

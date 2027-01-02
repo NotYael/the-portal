@@ -6,7 +6,8 @@ import { Dot } from "@/components/ui/dot";
 import { useToast } from "@/components/ui/toast";
 import { addExpenses } from "@/lib/data/expense-book";
 import { MAX_PARSE_LENGTH } from "@/lib/expense-parser";
-import { accountByName, accountChoices, activeAccounts, defaultAccountId } from "@/lib/money";
+import { useProfile } from "@/lib/data/profile";
+import { accountByName, accountChoices, activeAccounts, defaultAccountId, untrackedNote } from "@/lib/money";
 import type { Account, Category, ExpenseSettings, ISODate } from "@/lib/types";
 import { parseQuickAdd } from "./ai-client";
 import { validateDraft, type DraftErrors, type ExpenseDraft } from "./expense-draft";
@@ -47,6 +48,7 @@ export function QuickAdd({
   /** How the preview was made: by AI, or by the rules with the reason AI wasn't used. */
   const [parsedBy, setParsedBy] = useState<{ ai: boolean; notice: string | null }>({ ai: false, notice: null });
 
+  const tracking = useProfile().profile?.moneyTracking ?? false;
   const bySlug = new Map(categories.map((c) => [c.slug, c]));
   const byId = new Map(categories.map((c) => [c.id, c]));
 
@@ -228,6 +230,9 @@ export function QuickAdd({
                     </button>
                   </div>
                   {err ? <p className="m-0 text-[13px] text-[#FFB98A]">{err}</p> : null}
+                  {!err && tracking && untrackedNote(accounts, r.account_id, r.spent_on) ? (
+                    <p className="m-0 text-[13px] text-dark-muted">{untrackedNote(accounts, r.account_id, r.spent_on)}</p>
+                  ) : null}
                 </li>
               );
             })}

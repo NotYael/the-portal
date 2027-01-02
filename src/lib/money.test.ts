@@ -3,13 +3,20 @@ import {
   accountBalances,
   accountByName,
   activeAccounts,
+  balanceAtMonthEnds,
   balanceCorrection,
+  balanceMonths,
   defaultAccountId,
+  dueRecurringMoves,
+  firstRecurrence,
+  monthCashFlow,
+  nextRecurrence,
   reorderAccounts,
   totalBalance,
+  untrackedNote,
 } from "./money";
 import { DEFAULT_SETTINGS } from "./data/defaults";
-import type { Account, Expense, MoneyMove } from "./types";
+import type { Account, Expense, MoneyMove, RecurringMove } from "./types";
 
 const account = (id: string, initial_balance = 0, balance_since = "2027-01-01", extra: Partial<Account> = {}): Account => ({
   id,
@@ -19,6 +26,7 @@ const account = (id: string, initial_balance = 0, balance_since = "2027-01-01", 
   balance_since,
   sort_order: 0,
   archived: false,
+  allow_negative: false,
   ...extra,
 });
 
@@ -152,5 +160,108 @@ describe("reorderAccounts", () => {
     expect(reorderAccounts(accounts, "a", -1)).toEqual([]);
     expect(reorderAccounts(accounts, "c", 1)).toEqual([]);
     expect(reorderAccounts(accounts, "old", 1)).toEqual([]);
+  });
+});
+
+describe("monthCashFlow", () => {
+  const accounts = [account("bdo", 10_000, "2027-01-05"), account("cash", 0, "2027-01-01")];
+  const expenses = [spend("bdo", 500, "2027-01-03"), spend("bdo", 200, "2027-01-06"), spend("cash", 100, "2027-02-01")];
+  const moves = [
+    move(null, "bdo", 5_000, "2027-01-10"),
+    move("bdo", "cash", 1_000, "2027-01-11"),
+    move("cash", null, 50, "2027-01-12"),
+    move("bdo", "cash", 300, "2027-01-02"),
+  ];
+
+  it("adds deposits, counts spending and nets every change, tracked rows only", () => {
+    // The Jan 2 transfer only counts on Cash's side (BDO starts Jan 5); the Jan 3 expense not at all.
+    expect(monthCashFlow(accounts, expenses, moves, "2027-01")).toEqual({ added: 5_000, spent: 200, net: 5_000 - 200 - 50 + 300 });
+    expect(monthCashFlow(accounts, expenses, moves, "2027-02")).toEqual({ added: 0, spent: 100, net: -100 });
+  });
+
+  it("leaves archived accounts out, like the total", () => {
+    const archived = accounts.map((a) => (a.id === "cash" ? { ...a, archived: true } : a));
+    expect(monthCashFlow(archived, expenses, moves, "2027-01")).toEqual({ added: 5_000, spent: 200, net: 5_000 - 200 - 1_000 });
+  });
+});
+
+describe("untrackedNote", () => {
+  const accounts = [account("bdo", 0, "2027-01-05", { name: "BDO" })];
+
+  it("explains an expense dated before the balance starts", () => {
+    expect(untrackedNote(accounts, "bdo", "2027-01-04")).toContain("before BDO’s balance starts");
+    expect(untrackedNote(accounts, "bdo", "2027-01-05")).toBeNull();
+    expect(untrackedNote(accounts, "bdo", "")).toBeNull();
+    expect(untrackedNote(accounts, "nope", "2027-01-01")).toBeNull();
+  });
+});
+
+describe("recurrence dates", () => {
+  it("matches the database's math for month ends, leap years and December", () => {
+    // The same cases checked against private.next_recurrence / first_recurrence on the database.
+    expect(nextRecurrence("2027-01-31", 31)).toBe("2027-02-28");
+    expect(nextRecurrence("2027-02-28", 31)).toBe("2027-03-31");
+    expect(nextRecurrence("2027-12-15", 15)).toBe("2028-01-15");
+    expect(nextRecurrence("2028-01-30", 30)).toBe("2028-02-29");
+    expect(firstRecurrence("2027-01-02", 15)).toBe("2027-01-15");
+    expect(firstRecurrence("2027-01-20", 15)).toBe("2027-02-15");
+    expect(firstRecurrence("2027-02-10", 30)).toBe("2027-02-28");
+    expect(firstRecurrence("2027-01-15", 15)).toBe("2027-01-15");
+  });
+});
+
+describe("dueRecurringMoves", () => {
+  const rule = (next_on: string, extra: Partial<RecurringMove> = {}): RecurringMove => ({
+    id: "r",
+    from_account_id: null,
+    to_account_id: "bdo",
+    amount: 20_000,
+    day_of_month: 15,
+    note: "Salary",
+    next_on,
+    active: true,
+    created_at: "",
+    ...extra,
+  });
+
+  it("posts every missed occurrence and moves next_on past today", () => {
+    const { moves, rules } = dueRecurringMoves([rule("2026-11-15")], "2027-01-20");
+    expect(moves.map((m) => m.moved_on)).toEqual(["2026-11-15", "2026-12-15", "2027-01-15"]);
+    expect(rules[0].next_on).toBe("2027-02-15");
+  });
+
+  it("leaves paused and future rules alone", () => {
+    const { moves, rules } = dueRecurringMoves([rule("2027-01-15", { active: false }), rule("2027-02-15")], "2027-01-20");
+    expect(moves).toEqual([]);
+    expect(rules.map((r) => r.next_on)).toEqual(["2027-01-15", "2027-02-15"]);
+  });
+
+  it("stops at 24 posts and then skips to the next date", () => {
+    const { moves, rules } = dueRecurringMoves([rule("2020-01-15")], "2027-01-20");
+    expect(moves).toHaveLength(24);
+    expect(rules[0].next_on).toBe("2027-02-15");
+  });
+});
+
+describe("balance over time", () => {
+  const accounts = [account("bdo", 10_000, "2026-11-10"), account("cash", 500, "2027-01-01")];
+  const expenses = [spend("bdo", 1_000, "2026-11-20"), spend("bdo", 300, "2026-11-01"), spend("cash", 100, "2027-01-02")];
+  const moves = [move(null, "bdo", 5_000, "2026-12-15"), move("bdo", "cash", 2_000, "2026-12-20")];
+
+  it("adds each account from its balance date, with what happened by each month end", () => {
+    // Dec 20's transfer only counts on BDO's side: Cash starts in January.
+    expect(balanceAtMonthEnds(accounts, expenses, moves, ["2026-10", "2026-11", "2026-12", "2027-01"])).toEqual([
+      { key: "2026-10", total: 0 },
+      { key: "2026-11", total: 9_000 },
+      { key: "2026-12", total: 12_000 },
+      { key: "2027-01", total: 12_400 },
+    ]);
+  });
+
+  it("covers up to six months, from the first balance date", () => {
+    expect(balanceMonths(accounts, "2027-01")).toEqual(["2026-11", "2026-12", "2027-01"]);
+    expect(balanceMonths(accounts, "2027-09")).toEqual(["2027-04", "2027-05", "2027-06", "2027-07", "2027-08", "2027-09"]);
+    expect(balanceMonths(accounts, "2026-09")).toEqual([]);
+    expect(balanceMonths([], "2027-01")).toEqual([]);
   });
 });

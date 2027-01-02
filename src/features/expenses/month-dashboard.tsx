@@ -25,7 +25,7 @@ import {
   signedPercent,
 } from "@/lib/format";
 import { parseMonthKey } from "@/lib/dates";
-import type { Account, Category, ExpenseSettings, MonthKey } from "@/lib/types";
+import type { Account, Category, ExpenseSettings, MoneyMove, MonthKey } from "@/lib/types";
 import { AdvancedBreakdown } from "./advanced-breakdown";
 import { BudgetAlert } from "./budget-alert";
 import { CategoryDoughnut, DailySpendingChart, TrendChart } from "./charts";
@@ -47,6 +47,7 @@ export function MonthDashboard({
   settings,
   categories,
   accounts,
+  moves,
   onSelectMonth,
   onEditBudgets,
 }: {
@@ -55,6 +56,8 @@ export function MonthDashboard({
   settings: ExpenseSettings;
   categories: Category[];
   accounts: Account[];
+  /** null unless the person tracks money. */
+  moves: MoneyMove[] | null;
   onSelectMonth: (key: MonthKey) => void;
   onEditBudgets: () => void;
 }) {
@@ -131,7 +134,7 @@ export function MonthDashboard({
         </StatCard>
       </section>
 
-      {settings.ai_insights_enabled ? <InsightsPanel stats={stats} input={input} accounts={accounts} templates={insights} /> : null}
+      {settings.ai_insights_enabled ? <InsightsPanel stats={stats} input={input} accounts={accounts} moves={moves} templates={insights} /> : null}
 
       <div className="flex flex-wrap gap-4">
         <Card aria-label="Daily spending" className="flex-[2_1_480px]">

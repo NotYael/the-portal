@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultAccounts } from "@/lib/data/defaults";
-import { moveKind, validateAccount, validateMove, type AccountDraft, type MoveDraft } from "./money-drafts";
+import { moveKind, ordinal, validateAccount, validateMove, validateRecurring, type AccountDraft, type MoveDraft } from "./money-drafts";
 
 const TODAY = "2027-01-15";
 const accounts = defaultAccounts("2027-01-01"); // GCash, Card, Cash, Bank
@@ -79,5 +79,35 @@ describe("validateMove", () => {
 
   it("tells the three kinds apart", () => {
     expect([moveKind({ from_account_id: null, to_account_id: "a" }), moveKind({ from_account_id: "a", to_account_id: null }), moveKind({ from_account_id: "a", to_account_id: "b" })]).toEqual(["in", "out", "transfer"]);
+  });
+});
+
+describe("validateRecurring", () => {
+  const draft = { from: "", to: "acc-bank", amount: "20,000", note: " Salary ", day: "15" };
+
+  it("makes a monthly deposit or transfer", () => {
+    expect(validateRecurring(draft, "in", accounts, TODAY).value).toEqual({
+      from_account_id: null,
+      to_account_id: "acc-bank",
+      amount: 20_000,
+      note: "Salary",
+      day_of_month: 15,
+    });
+    expect(validateRecurring({ ...draft, from: "acc-bank", to: "acc-gcash" }, "transfer", accounts, TODAY).value?.from_account_id).toBe("acc-bank");
+  });
+
+  it("ignores the balance date and checks the day", () => {
+    const later = accounts.map((a) => ({ ...a, balance_since: "2030-01-01" }));
+    expect(validateRecurring(draft, "in", later, TODAY).value).not.toBeNull();
+    expect(validateRecurring({ ...draft, day: "32" }, "in", accounts, TODAY).errors.day).toBe("Pick a day from 1 to 31.");
+    expect(validateRecurring({ ...draft, day: "1.5" }, "in", accounts, TODAY).errors.day).toBeDefined();
+  });
+});
+
+describe("ordinal", () => {
+  it("names days of the month", () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 15, 21, 22, 23, 30, 31].map(ordinal)).toEqual([
+      "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "15th", "21st", "22nd", "23rd", "30th", "31st",
+    ]);
   });
 });

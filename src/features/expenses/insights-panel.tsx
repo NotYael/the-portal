@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { askData, CANT_TELL, insightData, MAX_QUESTION_LENGTH } from "@/lib/ai/expense-ai";
 import type { MonthInput, MonthStats } from "@/lib/expense-stats";
-import type { Account } from "@/lib/types";
+import type { Account, MoneyMove } from "@/lib/types";
 import { monthLong } from "@/lib/format";
 import { maskAmounts } from "@/lib/privacy";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
@@ -21,11 +21,14 @@ export function InsightsPanel({
   stats,
   input,
   accounts,
+  moves,
   templates,
 }: {
   stats: MonthStats;
   input: MonthInput;
   accounts: Account[];
+  /** With money tracking on, Ask also sees balances and the month's moves. */
+  moves: MoneyMove[] | null;
   templates: string[];
 }) {
   const hidden = useAmountsHidden();
@@ -52,7 +55,7 @@ export function InsightsPanel({
     if (!question.trim() || asking) return;
     setAsking(true);
     setAnswer(null);
-    const res = await askAboutSpending(question.trim(), askData(stats, input, accounts));
+    const res = await askAboutSpending(question.trim(), askData(stats, input, accounts, moves));
     setAsking(false);
     setAnswer(res.ok ? { text: res.data.answer, error: false } : { text: res.error, error: true });
   };
@@ -121,7 +124,7 @@ export function InsightsPanel({
             </Button>
           </div>
           <p id="ask-help" className="m-0 text-xs text-muted">
-            Sends this month’s expenses to Gemini.
+            {moves ? "Sends this month’s expenses, deposits and transfers, and your balances, to Gemini." : "Sends this month’s expenses to Gemini."}
           </p>
           {answer ? (
             <p

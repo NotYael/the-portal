@@ -171,6 +171,8 @@ export function ExpensesView() {
           moves={data.moves}
           month={view === "month" ? month : null}
           today={today}
+          feeCategoryId={data.categories.find((c) => c.slug === "other")?.id ?? null}
+          onSelectMonth={openMonth}
         />
       ) : null}
 
@@ -218,6 +220,7 @@ export function ExpensesView() {
             settings={data.settings}
             categories={data.categories}
             accounts={data.accounts}
+            moves={moneyTracking ? data.moves : null}
             onSelectMonth={openMonth}
             onEditBudgets={openSettings}
           />

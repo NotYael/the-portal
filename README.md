@@ -19,9 +19,9 @@ and every module shows demo data.
 | `/signup` | Invite-only sign-up: name, email, invite code, password (see **Invited users**) |
 | `/` | Home: greeting, 4 summary cards, this week's wins/targets, recent spending, top matches, goal progress |
 | `/expenses` | Full Expenses module: Gemini quick add, insights and Ask (rule/template fallbacks), hide-amounts eye button (asks for your password both ways), quick add (rule-based parser), manual form, edit drawer, month tabs + year switcher (`?m=YYYY-MM`, `?y=YYYY`), 6 stat cards, budget alert, insights, all charts, advanced breakdown, year overview, settings with budget history |
-| `/settings` | Money tracking on or off (each person decides for themselves), and your accounts: the wallets, banks and cards "Paid with" lists, each with a name and color, in the order you set with the arrows. With money tracking on, each account also gets a starting balance and the date it's from |
+| `/settings` | Money tracking on or off (each person decides for themselves), and your accounts: the wallets, banks and cards "Paid with" lists, each with a name and color, in the order you set with the arrows. With money tracking on, each account also gets a starting balance and the date it's from, and can be marked as allowed below zero (a credit card). Also: monthly deposits and transfers ("Every month"), and CSV downloads of your expenses, moves and accounts |
 | `/goals` | Year tabs, check-in banner, goal cards with quarterly milestones and a sub-goal checklist (progress = sub-goals ticked ÷ total; all ticked = Done), new-goal form |
-| `/jobs` | Real matches from the job-agent bot, its live status (active / late / stopped / failing), pipeline counts, filters, Dismiss / Save / Mark applied |
+| `/jobs` | Real matches from the job-agent bot, its live status (active / late / stopped / failing), pipeline counts, filters, Best match or Newest order (Newest groups them by the day they were found), Dismiss / Save / Mark applied |
 | `/journal` | Daily prompt, tags, link to goal, this week's entries, streak |
 | `/reminders` | Reminders for weeks from now (one-off or every N days/weeks/months): add form with 3/6/10-week shortcuts, Overdue / Due this week / Coming up / Done, edit drawer, Done moves a repeating one to its next date. Sidebar badge and a Home card show what's due in the next 7 days; the digest lists the week ahead |
 | `/digest` | Preview of this week's digest email, and **Send test** |
@@ -30,7 +30,12 @@ and every module shows demo data.
 **Money tracking** (turned on in `/settings`) renames Expenses to Money and adds a panel on top: your total, every
 account's balance, **Add money** (a deposit), **Transfer** (e.g. BDO to Cash) and **Correct balance** (type what's
 really in the account and the difference is logged as money in or out), and that month's moves, each of which you
-can edit or delete. Their weekly email lists every balance too; balances are never sent to Gemini. A balance is the starting balance plus money in, minus transfers out and the expenses paid with that
+can edit or delete. It also shows the month's money added, spent and net change, and the total at each of the last
+six month ends. A transfer can carry a fee, which is logged as an expense. Monthly rules (salary on the 15th) post
+themselves: `post_due_recurring_moves` runs when the page loads and before each weekly digest, and a paused rule
+skips the months it missed. Home shows the total, and Ask about spending also sees balances and the month's moves.
+Their weekly email lists every balance, flagging any below zero that shouldn't be; the digest never sends balances
+to Gemini. A balance is the starting balance plus money in, minus transfers out and the expenses paid with that
 account, counting only what's dated on or after the balance date (`src/lib/money.ts`). So adding BDO today with
 ₱10,000 doesn't subtract last month's spending, and a ₱5,000 deposit makes it ₱15,000. Accounts are archived, never
 deleted, so old expenses keep their name.

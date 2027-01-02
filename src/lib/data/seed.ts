@@ -288,10 +288,11 @@ export function seedMoney(today: ISODate): { accounts: PortalState["accounts"]; 
 
 export function seedPortal(today: ISODate): PortalState {
   return {
-    version: 4,
+    version: 5,
     seededOn: today,
     profile: { name: "Danyael", email: "", money_tracking: false },
     ...seedMoney(today),
+    recurring: [],
     expenses: seedExpenses(today),
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
     settings: { ...DEFAULT_SETTINGS },

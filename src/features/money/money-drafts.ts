@@ -1,6 +1,6 @@
 import { isISODate } from "@/lib/dates";
 import { mediumDate, parseAmount } from "@/lib/format";
-import type { Account, ISODate, MoneyMove, NewMoneyMove } from "@/lib/types";
+import type { Account, ISODate, MoneyMove, NewMoneyMove, NewRecurringMove } from "@/lib/types";
 import { validateAmount } from "../expenses/expense-draft";
 
 // ---------- accounts ----------
@@ -40,7 +40,7 @@ export function validateAccount(
   draft: AccountDraft,
   others: readonly Account[],
   today: ISODate,
-): { errors: AccountErrors; value: Omit<Account, "id" | "sort_order" | "archived"> | null } {
+): { errors: AccountErrors; value: Omit<Account, "id" | "sort_order" | "archived" | "allow_negative"> | null } {
   const errors: AccountErrors = {};
   const name = draft.name.trim().replace(/\s+/g, " ");
   if (!name) errors.name = "Give it a name.";
@@ -113,4 +113,37 @@ export function validateMove(
     errors,
     value: { from_account_id: from?.id ?? null, to_account_id: to?.id ?? null, amount, moved_on: draft.moved_on, note },
   };
+}
+
+// ---------- monthly deposits and transfers ----------
+
+export interface RecurringDraft extends Omit<MoveDraft, "moved_on"> {
+  day: string;
+}
+
+export type RecurringErrors = Partial<Record<keyof RecurringDraft, string>>;
+
+/** Checks a monthly rule: the same account and amount rules as a move, plus a day from 1 to 31. */
+export function validateRecurring(
+  draft: RecurringDraft,
+  kind: Exclude<MoveKind, "out">,
+  accounts: readonly Account[],
+  today: ISODate,
+): { errors: RecurringErrors; value: NewRecurringMove | null } {
+  // Its dates are in the future, so the balance-date check doesn't apply (keepDate = today).
+  const move = validateMove({ ...draft, moved_on: today }, kind, accounts, today, [], today);
+  const errors: RecurringErrors = { ...move.errors };
+  delete (errors as MoveErrors).moved_on;
+  const day = /^\d{1,2}$/.test(draft.day) ? Number(draft.day) : NaN;
+  if (!(day >= 1 && day <= 31)) errors.day = "Pick a day from 1 to 31.";
+  if (Object.keys(errors).length > 0 || !move.value) return { errors, value: null };
+  const { from_account_id, to_account_id, amount, note } = move.value;
+  return { errors, value: { from_account_id, to_account_id, amount, note, day_of_month: day } };
+}
+
+/** 1 → "1st", 22 → "22nd". */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+  return `${n}${suffix}`;
 }
