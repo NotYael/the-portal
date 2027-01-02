@@ -19,18 +19,19 @@ import {
 import { addMonths, parseMonthKey } from "@/lib/dates";
 import { compactPeso, monthShort, monthShortMaybeYear, peso, pesoExact, WEEKDAYS_SHORT } from "@/lib/format";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
-import { PAYMENT_LABELS } from "@/lib/types";
+import type { Account } from "@/lib/types";
 import { CategoryStackChart, PaceChart, WeekdayChart } from "./charts";
 
-const PAYMENT_COLORS = { gcash: "var(--accent)", card: "var(--ink)", cash: "var(--warn)", bank: "var(--slate)" } as const;
 
 export function AdvancedBreakdown({
   stats,
   input,
+  accounts,
   onEditBudgets,
 }: {
   stats: MonthStats;
   input: MonthInput;
+  accounts: Account[];
   onEditBudgets: () => void;
 }) {
   const hidden = useAmountsHidden();
@@ -49,8 +50,8 @@ export function AdvancedBreakdown({
 
   const weekdays = weekdayTotals(stats.rows);
   const heaviest = stats.total > 0 ? weekdays.indexOf(Math.max(...weekdays)) : -1;
-  const pay = paymentSplit(stats.rows);
-  const topPay = stats.total > 0 ? pay.reduce((best, p) => (p.total > best.total ? p : best)) : null;
+  const pay = paymentSplit(stats.rows, accounts);
+  const topPay = stats.total > 0 && pay.length > 0 ? pay.reduce((best, p) => (p.total > best.total ? p : best)) : null;
   const fv = fixedVariableSplit(stats.rows, categories);
   const fvTotal = fv.fixed + fv.variable;
   const fixedNames = categories.filter((c) => c.is_fixed).map((c) => c.label.toLowerCase().replace(" expenses", ""));
@@ -179,18 +180,18 @@ export function AdvancedBreakdown({
           aside={
             topPay ? (
               <span className="text-[13px] text-muted">
-                {PAYMENT_LABELS[topPay.method]} covers {Math.round(topPay.share * 100)}% of spend
+                {topPay.account.name} covers {Math.round(topPay.share * 100)}% of spend
               </span>
             ) : null
           }
         />
-        <StackedBar height={16} parts={pay.map((p) => ({ value: p.total, color: PAYMENT_COLORS[p.method] }))} />
+        <StackedBar height={16} parts={pay.map((p) => ({ value: p.total, color: p.account.color }))} />
         <ul className="m-0 grid flex-1 list-none grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-2.5 p-0">
           {pay.map((p) => (
             <ShareTile
-              key={p.method}
-              color={PAYMENT_COLORS[p.method]}
-              label={PAYMENT_LABELS[p.method]}
+              key={p.account.id}
+              color={p.account.color}
+              label={p.account.name}
               share={p.share}
               amount={p.total}
               note={`${p.count} expense${p.count === 1 ? "" : "s"}`}

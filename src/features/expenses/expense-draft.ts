@@ -1,23 +1,23 @@
 import { isISODate } from "@/lib/dates";
-import { PAYMENT_METHODS, type Category, type Expense, type ISODate, type NewExpense, type PaymentMethod } from "@/lib/types";
+import type { Account, Category, Expense, ISODate, NewExpense } from "@/lib/types";
 
 /** Form values as typed, before validation. */
 export interface ExpenseDraft {
   amount: string;
   category_id: string;
   spent_on: string;
-  payment_method: PaymentMethod;
+  account_id: string;
   description: string;
 }
 
 export type DraftErrors = Partial<Record<keyof ExpenseDraft, string>>;
 
-export function emptyDraft(today: ISODate, categories: Category[], payment: PaymentMethod, description = ""): ExpenseDraft {
+export function emptyDraft(today: ISODate, categories: Category[], accountId: string, description = ""): ExpenseDraft {
   return {
     amount: "",
     category_id: categories[0]?.id ?? "",
     spent_on: today,
-    payment_method: payment,
+    account_id: accountId,
     description: description.slice(0, 200),
   };
 }
@@ -27,7 +27,7 @@ export function draftFromExpense(e: Expense): ExpenseDraft {
     amount: String(e.amount),
     category_id: e.category_id,
     spent_on: e.spent_on,
-    payment_method: e.payment_method,
+    account_id: e.account_id,
     description: e.description,
   };
 }
@@ -48,6 +48,7 @@ export function validateDraft(
   draft: ExpenseDraft,
   today: ISODate,
   categories: Category[],
+  accounts: readonly Account[],
 ): { errors: DraftErrors; value: Omit<NewExpense, "source"> | null } {
   const errors: DraftErrors = {};
   const { amount, error } = validateAmount(draft.amount);
@@ -55,7 +56,7 @@ export function validateDraft(
   if (!categories.some((c) => c.id === draft.category_id)) errors.category_id = "Pick a category.";
   if (!isISODate(draft.spent_on)) errors.spent_on = "Pick a date.";
   else if (draft.spent_on > today) errors.spent_on = "Pick today or an earlier date.";
-  if (!PAYMENT_METHODS.includes(draft.payment_method)) errors.payment_method = "Pick how you paid.";
+  if (!accounts.some((a) => a.id === draft.account_id)) errors.account_id = "Pick how you paid.";
   const description = draft.description.trim();
   if (!description) errors.description = "Add a short description.";
   else if (description.length > 200) errors.description = "Keep it under 200 characters.";
@@ -67,7 +68,7 @@ export function validateDraft(
       amount,
       category_id: draft.category_id,
       spent_on: draft.spent_on,
-      payment_method: draft.payment_method,
+      account_id: draft.account_id,
       description,
     },
   };

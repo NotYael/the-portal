@@ -19,9 +19,11 @@ import type {
   JobStatus,
   JournalEntry,
   NewExpense,
+  NewMoneyMove,
+  Account,
 } from "../types";
 import type { PortalState } from "./portal-state";
-import { seedAgentRuns, seedJobs, seedPortal, seedSubgoals } from "./seed";
+import { seedAgentRuns, seedJobs, seedMoney, seedPortal, seedSubgoals } from "./seed";
 
 const STORAGE_KEY = "the-portal.mock-db.v1";
 
@@ -29,9 +31,14 @@ let state: PortalState | null = null;
 const listeners = new Set<() => void>();
 
 /** What older versions of the app may have saved. */
-type StoredState = Omit<PortalState, "version" | "goals"> & {
-  version: 1 | 2 | 3;
+type StoredState = Omit<PortalState, "version" | "goals" | "expenses" | "settings" | "accounts" | "moves"> & {
+  version: 1 | 2 | 3 | 4;
   goals: (Omit<Goal, "subgoals"> & { subgoals?: GoalSubgoal[] })[];
+  accounts?: PortalState["accounts"];
+  moves?: PortalState["moves"];
+  // Before v4 an expense said how it was paid: "gcash" | "card" | "cash" | "bank".
+  expenses: (Omit<Expense, "account_id"> & { account_id?: string; payment_method?: string })[];
+  settings: Omit<ExpenseSettings, "default_account_id"> & { default_account_id?: string | null; default_payment_method?: string };
 };
 
 /** Brings saved data up to the current version and keeps the user's changes. */
@@ -43,6 +50,17 @@ function upgrade(stored: StoredState, today: string): PortalState {
   if (state.version === 2) {
     state = { ...state, version: 3, goals: state.goals.map((g) => withSubgoals({ ...g, subgoals: [] }, seedSubgoals(g.id, today))) };
   }
+  // v4 replaces payment methods with accounts: the seeded ones have ids acc-<method>.
+  if (state.version === 3) {
+    const { default_payment_method, ...settings } = state.settings;
+    state = {
+      ...state,
+      version: 4,
+      ...seedMoney(today),
+      expenses: state.expenses.map(({ payment_method, ...e }) => ({ ...e, account_id: `acc-${payment_method ?? "cash"}` })),
+      settings: { ...settings, default_account_id: `acc-${default_payment_method ?? "gcash"}` },
+    };
+  }
   return state as PortalState;
 }
 
@@ -51,8 +69,8 @@ function load(): PortalState {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as StoredState;
-      if (parsed?.version === 3) return parsed as PortalState;
-      if (parsed?.version === 1 || parsed?.version === 2) {
+      if (parsed?.version === 4) return parsed as PortalState;
+      if (parsed?.version === 1 || parsed?.version === 2 || parsed?.version === 3) {
         const upgraded = upgrade(parsed, todayInManila());
         save(upgraded);
         return upgraded;
@@ -192,6 +210,30 @@ export function saveExpenseSettings(
   categoryBudgets: Partial<Record<CategorySlug, number>>,
 ) {
   update((s) => withSavedSettings(s, settings, categoryBudgets, todayInManila()));
+}
+
+// ---------- accounts and money moves ----------
+
+export function addAccount(account: Omit<Account, "id">): Account {
+  const created = { ...account, id: crypto.randomUUID() };
+  update((s) => ({ ...s, accounts: [...s.accounts, created] }));
+  return created;
+}
+
+export function updateAccount(id: string, patch: Partial<Omit<Account, "id">>) {
+  update((s) => ({ ...s, accounts: s.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
+}
+
+export function addMove(move: NewMoneyMove) {
+  update((s) => ({ ...s, moves: [...s.moves, { ...move, id: crypto.randomUUID(), created_at: now() }] }));
+}
+
+export function deleteMove(id: string) {
+  update((s) => ({ ...s, moves: s.moves.filter((m) => m.id !== id) }));
+}
+
+export function setMoneyTracking(on: boolean) {
+  update((s) => ({ ...s, profile: { ...s.profile, money_tracking: on } }));
 }
 
 // ---------- goals, jobs, journal ----------

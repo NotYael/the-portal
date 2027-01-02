@@ -5,14 +5,15 @@
  * amount, and maps keywords to a category slug (default `other`).
  */
 import { addDays } from "./dates";
-import type { CategorySlug, ISODate, PaymentMethod } from "./types";
+import type { CategorySlug, ISODate } from "./types";
 
 export interface ParsedExpense {
   description: string;
   amount: number;
   category_slug: CategorySlug;
   spent_on: ISODate;
-  payment_method: PaymentMethod | null;
+  /** One of the account names the page sent, when the note names it. */
+  paid_with: string | null;
 }
 
 export interface ParseResult {
@@ -32,12 +33,18 @@ const KEYWORDS: [CategorySlug, RegExp][] = [
   ["leisure", /\b(movies?|cinema|games?|steam|concert|karaoke|bowling|gym)\b/i],
 ];
 
-const PAYMENT_PATTERNS: [PaymentMethod, RegExp][] = [
-  ["gcash", /\b(via |thru |through |using )?g-?cash\b/i],
-  ["card", /\b(via |thru |through |using )?(credit |debit )?card\b/i],
-  ["bank", /\b(via |thru |through |using )?(bank|bpi|bdo|metrobank|unionbank)( transfer)?\b/i],
-  ["cash", /\b(via |thru |through |using )?cash\b/i],
-];
+/** A pattern per account name, longest first so "BPI Card" wins over "Card". */
+function accountPatterns(accounts: readonly string[]): [string, RegExp][] {
+  return [...accounts]
+    .sort((a, b) => b.length - a.length)
+    .map((name) => {
+      const escaped = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+      // A name under 3 letters ("A") is too easy to hit by accident, so it needs "via A".
+      const prefix = `(?:via|thru|through|using|sa|from)\\s+`;
+      const lead = name.trim().length < 3 ? prefix : `(?:${prefix})?`;
+      return [name, new RegExp(`(?<![\\p{L}\\p{N}])${lead}${escaped}(?![\\p{L}\\p{N}])`, "iu")];
+    });
+}
 
 const DATE_WORDS: [number, RegExp][] = [
   [-1, /\b(kahapon|yesterday)\b/i],
@@ -53,8 +60,10 @@ export function categorize(text: string): CategorySlug {
   return "other";
 }
 
-export function parseExpensesWithRules(text: string, today: ISODate): ParseResult {
+/** `accounts` are the user's account names; a note that names one gets it as `paid_with`. */
+export function parseExpensesWithRules(text: string, today: ISODate, accounts: readonly string[] = []): ParseResult {
   const items: ParsedExpense[] = [];
+  const paymentPatterns = accountPatterns(accounts);
   for (const raw of text.slice(0, MAX_PARSE_LENGTH).split(SPLIT)) {
     let chunk = raw.trim();
     if (!chunk) continue;
@@ -68,10 +77,10 @@ export function parseExpensesWithRules(text: string, today: ISODate): ParseResul
     if (!(amount > 0)) continue;
     chunk = (chunk.slice(0, last.index) + chunk.slice(last.index! + last[0].length)).trim();
 
-    let payment: PaymentMethod | null = null;
-    for (const [method, pattern] of PAYMENT_PATTERNS) {
+    let payment: string | null = null;
+    for (const [name, pattern] of paymentPatterns) {
       if (pattern.test(chunk)) {
-        payment = method;
+        payment = name;
         chunk = chunk.replace(pattern, " ");
         break;
       }
@@ -92,7 +101,7 @@ export function parseExpensesWithRules(text: string, today: ISODate): ParseResul
       amount: Math.round(amount * 100) / 100,
       category_slug: categorize(raw),
       spent_on: spentOn,
-      payment_method: payment,
+      paid_with: payment,
     });
   }
   return { items, source: "rules" };

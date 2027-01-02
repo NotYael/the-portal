@@ -38,10 +38,11 @@ export interface QuickParse extends ParseResult {
   notice: string | null;
 }
 
-export async function parseQuickAdd(text: string, today: ISODate): Promise<QuickParse> {
-  const res = await post<ParseResult & { notice?: string }>("/api/expenses/parse", { text });
+/** `accounts`: the user's account names, so the note can say which one paid. */
+export async function parseQuickAdd(text: string, today: ISODate, accounts: readonly string[]): Promise<QuickParse> {
+  const res = await post<ParseResult & { notice?: string }>("/api/expenses/parse", { text, accounts });
   if (res.ok) return { items: res.data.items, source: res.data.source, notice: res.data.notice ?? null };
-  return { ...parseExpensesWithRules(text, today), notice: res.error };
+  return { ...parseExpensesWithRules(text, today, accounts), notice: res.error };
 }
 
 // ---------- ask ----------

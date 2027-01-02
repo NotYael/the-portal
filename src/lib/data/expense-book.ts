@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * Expenses, categories, settings and budget history. With Supabase configured
+ * Expenses, categories, settings, budget history, accounts and money moves
+ * (lib/money.ts computes the balances). With Supabase configured
  * they're the signed-in user's rows; in demo mode they come from the mock store.
  *
  * Saves wait for the database and only then update the page, so a failed
@@ -11,16 +12,30 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { todayInManila } from "../dates";
 import { supabaseBrowser } from "../supabase/client";
 import { supabaseConfigured } from "../supabase/config";
-import type { BudgetHistoryRow, Category, CategorySlug, Expense, ExpenseSettings, NewExpense } from "../types";
+import type {
+  Account,
+  BudgetHistoryRow,
+  Category,
+  CategorySlug,
+  Expense,
+  ExpenseSettings,
+  MoneyMove,
+  NewExpense,
+  NewMoneyMove,
+} from "../types";
 import {
+  addAccount as addMockAccount,
   addExpenses as addMockExpenses,
+  addMove as addMockMove,
+  deleteMove as deleteMockMove,
+  updateAccount as updateMockAccount,
   deleteExpense as deleteMockExpense,
   saveExpenseSettings as saveMockSettings,
   updateExpense as updateMockExpense,
   usePortalData,
   withSavedSettings,
 } from "./store";
-import { CATEGORY_COLUMNS, EXPENSE_COLUMNS, HISTORY_COLUMNS, SETTINGS_COLUMNS } from "./columns";
+import { ACCOUNT_COLUMNS, CATEGORY_COLUMNS, EXPENSE_COLUMNS, HISTORY_COLUMNS, MOVE_COLUMNS, SETTINGS_COLUMNS } from "./columns";
 import { fetchAllPages } from "./fetch-all";
 
 export interface ExpenseBook {
@@ -28,6 +43,8 @@ export interface ExpenseBook {
   categories: Category[];
   settings: ExpenseSettings;
   budgetHistory: BudgetHistoryRow[];
+  accounts: Account[];
+  moves: MoneyMove[];
 }
 
 export interface ExpenseBookState {
@@ -61,19 +78,28 @@ async function loadExpenses(): Promise<Expense[] | null> {
   return rows as Expense[] | null;
 }
 
+async function loadMoves(): Promise<MoneyMove[] | null> {
+  const supabase = supabaseBrowser();
+  return fetchAllPages((from, to) =>
+    supabase.from("money_moves").select(MOVE_COLUMNS).order("moved_on").order("id").range(from, to),
+  );
+}
+
 async function load() {
   if (loading) return;
   loading = true;
   try {
     const supabase = supabaseBrowser();
     // RLS scopes every query to the signed-in user.
-    const [expenses, categories, settings, history] = await Promise.all([
+    const [expenses, categories, settings, history, accounts, moves] = await Promise.all([
       loadExpenses(),
       supabase.from("categories").select(CATEGORY_COLUMNS).order("sort_order"),
       supabase.from("expense_settings").select(SETTINGS_COLUMNS).maybeSingle(),
       supabase.from("budget_history").select(HISTORY_COLUMNS).order("effective_month"),
+      supabase.from("accounts").select(ACCOUNT_COLUMNS).order("sort_order").order("created_at"),
+      loadMoves(),
     ]);
-    if (!expenses || categories.error || settings.error || !settings.data || history.error) {
+    if (!expenses || categories.error || settings.error || !settings.data || history.error || accounts.error || !moves) {
       emit({ book: state.book, error: "Couldn’t load your expenses. Refresh to try again." });
       return;
     }
@@ -83,6 +109,8 @@ async function load() {
         categories: categories.data as Category[],
         settings: settings.data as ExpenseSettings,
         budgetHistory: history.data as BudgetHistoryRow[],
+        accounts: accounts.data,
+        moves,
       },
       error: null,
     });
@@ -114,7 +142,14 @@ function useMockExpenseBook(): ExpenseBookState {
   return useMemo(
     () => ({
       book: data
-        ? { expenses: data.expenses, categories: data.categories, settings: data.settings, budgetHistory: data.budgetHistory }
+        ? {
+            expenses: data.expenses,
+            categories: data.categories,
+            settings: data.settings,
+            budgetHistory: data.budgetHistory,
+            accounts: data.accounts,
+            moves: data.moves,
+          }
         : null,
       error: null,
     }),
@@ -178,7 +213,8 @@ export async function saveExpenseSettings(
   }
   const { error } = await supabaseBrowser().rpc("save_expense_settings", {
     p_monthly_budget: settings.monthly_budget,
-    p_default_payment_method: settings.default_payment_method,
+    // null clears it; the composite FK keeps it one of the user's own accounts.
+    p_default_account_id: settings.default_account_id as string,
     p_alert_threshold_pct: settings.alert_threshold_pct,
     p_cycle_start_day: settings.cycle_start_day,
     p_ai_insights_enabled: settings.ai_insights_enabled,
@@ -188,5 +224,50 @@ export async function saveExpenseSettings(
   });
   if (error) return false;
   patchBook((b) => withSavedSettings(b, settings, categoryBudgets, todayInManila()));
+  return true;
+}
+
+/** Adds an account (the database sets the id); the new account, or null if saving failed. */
+export async function addAccount(account: Omit<Account, "id">): Promise<Account | null> {
+  if (!supabaseConfigured) return addMockAccount(account);
+  const { data, error } = await supabaseBrowser().from("accounts").insert(account).select(ACCOUNT_COLUMNS).single();
+  if (error) return null;
+  patchBook((b) => ({ ...b, accounts: [...b.accounts, data] }));
+  return data;
+}
+
+/** Saves changes to one account (rename, color, balance, archive); false if saving failed. */
+export async function updateAccount(id: string, patch: Partial<Omit<Account, "id">>): Promise<boolean> {
+  if (!supabaseConfigured) {
+    updateMockAccount(id, patch);
+    return true;
+  }
+  const { data, error } = await supabaseBrowser().from("accounts").update(patch).eq("id", id).select(ACCOUNT_COLUMNS).single();
+  if (error) return false;
+  patchBook((b) => ({ ...b, accounts: b.accounts.map((a) => (a.id === id ? data : a)) }));
+  return true;
+}
+
+/** Logs a deposit or transfer; false if saving failed. */
+export async function addMove(move: NewMoneyMove): Promise<boolean> {
+  if (!supabaseConfigured) {
+    addMockMove(move);
+    return true;
+  }
+  const { data, error } = await supabaseBrowser().from("money_moves").insert(move).select(MOVE_COLUMNS).single();
+  if (error) return false;
+  patchBook((b) => ({ ...b, moves: [...b.moves, data] }));
+  return true;
+}
+
+/** Deletes one deposit or transfer; false if deleting failed. */
+export async function deleteMove(id: string): Promise<boolean> {
+  if (!supabaseConfigured) {
+    deleteMockMove(id);
+    return true;
+  }
+  const { error } = await supabaseBrowser().from("money_moves").delete().eq("id", id);
+  if (error) return false;
+  patchBook((b) => ({ ...b, moves: b.moves.filter((m) => m.id !== id) }));
   return true;
 }

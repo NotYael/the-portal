@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { askData, CANT_TELL, insightData, MAX_QUESTION_LENGTH } from "@/lib/ai/expense-ai";
 import type { MonthInput, MonthStats } from "@/lib/expense-stats";
+import type { Account } from "@/lib/types";
 import { monthLong } from "@/lib/format";
 import { maskAmounts } from "@/lib/privacy";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
@@ -16,7 +17,17 @@ const REFRESH_COOLDOWN = 60;
  * template insights show until the AI ones arrive, and stay if AI is
  * unavailable.
  */
-export function InsightsPanel({ stats, input, templates }: { stats: MonthStats; input: MonthInput; templates: string[] }) {
+export function InsightsPanel({
+  stats,
+  input,
+  accounts,
+  templates,
+}: {
+  stats: MonthStats;
+  input: MonthInput;
+  accounts: Account[];
+  templates: string[];
+}) {
   const hidden = useAmountsHidden();
   const data = useMemo(() => insightData(stats, input), [stats, input]);
   const ai = useAiInsights(data);
@@ -41,7 +52,7 @@ export function InsightsPanel({ stats, input, templates }: { stats: MonthStats; 
     if (!question.trim() || asking) return;
     setAsking(true);
     setAnswer(null);
-    const res = await askAboutSpending(question.trim(), askData(stats, input));
+    const res = await askAboutSpending(question.trim(), askData(stats, input, accounts));
     setAsking(false);
     setAnswer(res.ok ? { text: res.data.answer, error: false } : { text: res.error, error: true });
   };

@@ -25,7 +25,7 @@ import {
   signedPercent,
 } from "@/lib/format";
 import { parseMonthKey } from "@/lib/dates";
-import type { Category, ExpenseSettings, MonthKey } from "@/lib/types";
+import type { Account, Category, ExpenseSettings, MonthKey } from "@/lib/types";
 import { AdvancedBreakdown } from "./advanced-breakdown";
 import { BudgetAlert } from "./budget-alert";
 import { CategoryDoughnut, DailySpendingChart, TrendChart } from "./charts";
@@ -46,6 +46,7 @@ export function MonthDashboard({
   input,
   settings,
   categories,
+  accounts,
   onSelectMonth,
   onEditBudgets,
 }: {
@@ -53,6 +54,7 @@ export function MonthDashboard({
   input: MonthInput;
   settings: ExpenseSettings;
   categories: Category[];
+  accounts: Account[];
   onSelectMonth: (key: MonthKey) => void;
   onEditBudgets: () => void;
 }) {
@@ -129,7 +131,7 @@ export function MonthDashboard({
         </StatCard>
       </section>
 
-      {settings.ai_insights_enabled ? <InsightsPanel stats={stats} input={input} templates={insights} /> : null}
+      {settings.ai_insights_enabled ? <InsightsPanel stats={stats} input={input} accounts={accounts} templates={insights} /> : null}
 
       <div className="flex flex-wrap gap-4">
         <Card aria-label="Daily spending" className="flex-[2_1_480px]">
@@ -212,7 +214,7 @@ export function MonthDashboard({
         {advancedOpen ? "Hide advanced breakdown ▴" : "Advanced breakdown ▾"}
       </button>
 
-      {advancedOpen ? <AdvancedBreakdown stats={stats} input={input} onEditBudgets={onEditBudgets} /> : null}
+      {advancedOpen ? <AdvancedBreakdown stats={stats} input={input} accounts={accounts} onEditBudgets={onEditBudgets} /> : null}
     </>
   );
 }

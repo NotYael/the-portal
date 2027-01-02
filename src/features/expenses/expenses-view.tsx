@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { useExpenseBook } from "@/lib/data/expense-book";
+import { useProfile } from "@/lib/data/profile";
 import { useToday } from "@/lib/data/store";
 import { dayOfMonth, isMonthKey, monthKey, monthKeyOf, parseMonthKey } from "@/lib/dates";
 import {
@@ -26,6 +27,7 @@ import { PeriodNav } from "./period-nav";
 import { QuickAdd } from "./quick-add";
 import { SettingsPanel } from "./settings-panel";
 import { YearOverviewView } from "./year-overview";
+import { MoneyPanel } from "../money/money-panel";
 import { PrivacyToggle } from "../privacy/privacy-toggle";
 
 const SettingsIcon = () => (
@@ -38,7 +40,9 @@ const SettingsIcon = () => (
 );
 
 export function ExpensesView() {
-  const { book: data, error } = useExpenseBook();
+  const { book: data, error: bookError } = useExpenseBook();
+  const { profile, error: profileError } = useProfile();
+  const error = bookError ?? profileError;
   const today = useToday();
   const params = useSearchParams();
   const router = useRouter();
@@ -46,11 +50,15 @@ export function ExpensesView() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [manual, setManual] = useState<{ open: boolean; prefill?: string; key: number }>({ open: false, key: 0 });
 
-  if (!data || !today) {
+  // Money tracking is the user's choice on /settings: the same page, plus balances.
+  const moneyTracking = profile?.moneyTracking ?? false;
+  const pageName = moneyTracking ? "Money" : "Expenses";
+
+  if (!data || !today || !profile) {
     if (!error) return <PageSkeleton cards={6} label="Loading expenses" />;
     return (
       <>
-        <PageHeader kicker="Your spending" title="Expenses" />
+        <PageHeader kicker="Your spending" title={pageName} />
         <p role="alert" className="m-0 rounded-[12px] bg-warn-soft px-4 py-3 text-sm text-warn-ink">
           {error}
         </p>
@@ -101,7 +109,7 @@ export function ExpensesView() {
 
   const today_d = dayOfMonth(today);
   const isCurrentMonth = month === currentKey;
-  const title = view === "year" ? `Expenses · ${year} overview` : `Expenses · ${monthLong(month)}`;
+  const title = view === "year" ? `${pageName} · ${year} overview` : `${pageName} · ${monthLong(month)}`;
   const kicker =
     view === "year"
       ? year === current.year
@@ -149,18 +157,30 @@ export function ExpensesView() {
         <SettingsPanel
           settings={data.settings}
           categories={data.categories}
+          accounts={data.accounts}
           history={data.budgetHistory}
           today={today}
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}
 
-      <QuickAdd categories={data.categories} settings={data.settings} today={today} onParseFailed={openManual} />
+      {moneyTracking ? (
+        <MoneyPanel
+          accounts={data.accounts}
+          expenses={data.expenses}
+          moves={data.moves}
+          month={view === "month" ? month : null}
+          today={today}
+        />
+      ) : null}
+
+      <QuickAdd categories={data.categories} accounts={data.accounts} settings={data.settings} today={today} onParseFailed={openManual} />
 
       {manual.open ? (
         <ManualForm
           key={manual.key}
           categories={data.categories}
+          accounts={data.accounts}
           settings={data.settings}
           today={today}
           prefill={manual.prefill}
@@ -197,10 +217,11 @@ export function ExpensesView() {
             input={input}
             settings={data.settings}
             categories={data.categories}
+            accounts={data.accounts}
             onSelectMonth={openMonth}
             onEditBudgets={openSettings}
           />
-          <ExpenseTable key={month} month={month} rows={stats.rows} categories={data.categories} today={today} />
+          <ExpenseTable key={month} month={month} rows={stats.rows} categories={data.categories} accounts={data.accounts} today={today} />
         </>
       ) : null}
       </Fragment>

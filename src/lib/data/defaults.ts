@@ -1,4 +1,4 @@
-import type { Category, CategorySlug, ExpenseSettings } from "../types";
+import type { Account, Category, CategorySlug, ExpenseSettings, ISODate } from "../types";
 
 /** The 8 categories the signup trigger seeds (docs/PORTAL_SPEC.md → Database schema). */
 export const DEFAULT_CATEGORIES: Category[] = [
@@ -23,9 +23,19 @@ export const DEFAULT_CATEGORY_BUDGETS: Record<CategorySlug, number> = {
   other: 1000,
 };
 
+/** The 4 accounts the signup trigger seeds (supabase/migrations/*_money_tracking.sql); demo ids. */
+export function defaultAccounts(balanceSince: ISODate): Account[] {
+  return [
+    { id: "acc-gcash", name: "GCash", color: "#2F5BFF", initial_balance: 0, balance_since: balanceSince, sort_order: 1, archived: false },
+    { id: "acc-card", name: "Card", color: "#9B4DCA", initial_balance: 0, balance_since: balanceSince, sort_order: 2, archived: false },
+    { id: "acc-cash", name: "Cash", color: "#2E9E5B", initial_balance: 0, balance_since: balanceSince, sort_order: 3, archived: false },
+    { id: "acc-bank", name: "Bank", color: "#E0661F", initial_balance: 0, balance_since: balanceSince, sort_order: 4, archived: false },
+  ];
+}
+
 export const DEFAULT_SETTINGS: ExpenseSettings = {
   monthly_budget: 25000,
-  default_payment_method: "gcash",
+  default_account_id: "acc-gcash",
   alert_threshold_pct: 80,
   cycle_start_day: 1,
   ai_insights_enabled: true,

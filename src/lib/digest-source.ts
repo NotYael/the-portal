@@ -83,9 +83,12 @@ export async function loadDigestSource(
     // No digest yet: the last seven days.
     jobsSince: lastSent.data?.created_at ?? new Date(now - WEEK_MS).toISOString(),
     state: {
-      version: 3,
+      version: 4,
       seededOn: today,
       profile: { name: profile.data?.display_name ?? "", email: "" },
+      // The digests don't show balances yet.
+      accounts: [],
+      moves: [],
       expenses: expenses as Expense[],
       categories: categories.data as Category[],
       settings: settings.data as ExpenseSettings,

@@ -18,7 +18,7 @@ const spend = (spent_on: string, amount: number): Expense => ({
   amount,
   spent_on,
   description: "x",
-  payment_method: "cash",
+  account_id: "acc-cash",
   source: "manual",
   created_at: "",
   updated_at: "",

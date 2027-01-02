@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { deleteExpense, updateExpense } from "@/lib/data/expense-book";
 import { mediumDate } from "@/lib/format";
-import type { Category, Expense, ISODate } from "@/lib/types";
+import type { Account, Category, Expense, ISODate } from "@/lib/types";
 import { draftFromExpense, validateDraft, type DraftErrors, type ExpenseDraft } from "./expense-draft";
 import { ExpenseFields } from "./expense-fields";
 
@@ -13,11 +13,13 @@ import { ExpenseFields } from "./expense-fields";
 export function EditDrawer({
   expense,
   categories,
+  accounts,
   today,
   onClose,
 }: {
   expense: Expense | null;
   categories: Category[];
+  accounts: Account[];
   today: ISODate;
   onClose: () => void;
 }) {
@@ -54,7 +56,7 @@ export function EditDrawer({
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (!expense || !draft || busy) return;
-    const { errors, value } = validateDraft(draft, today, categories);
+    const { errors, value } = validateDraft(draft, today, categories, accounts);
     setErrors(errors);
     if (!value) return;
     setBusy(true);
@@ -111,7 +113,7 @@ export function EditDrawer({
           </div>
 
           <div className="flex grow flex-col gap-4 overflow-y-auto px-6 py-5">
-            <ExpenseFields idPrefix="edit" draft={draft} errors={errors} categories={categories} today={today} onChange={setDraft} />
+            <ExpenseFields idPrefix="edit" draft={draft} errors={errors} categories={categories} accounts={accounts} today={today} onChange={setDraft} />
           </div>
 
           <div className="flex flex-col gap-3 border-t border-line px-6 py-4">

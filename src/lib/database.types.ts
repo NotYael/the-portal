@@ -18,6 +18,46 @@ export type Database = {
   }
   public: {
     Tables: {
+      accounts: {
+        Row: {
+          archived: boolean
+          balance_since: string
+          color: string
+          created_at: string
+          id: string
+          initial_balance: number
+          name: string
+          sort_order: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          archived?: boolean
+          balance_since?: string
+          color: string
+          created_at?: string
+          id?: string
+          initial_balance?: number
+          name: string
+          sort_order?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          archived?: boolean
+          balance_since?: string
+          color?: string
+          created_at?: string
+          id?: string
+          initial_balance?: number
+          name?: string
+          sort_order?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       agent_runs: {
         Row: {
           candidates: number
@@ -30,6 +70,7 @@ export type Database = {
           triggered_by: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           candidates?: number
           error?: string | null
@@ -58,21 +99,22 @@ export type Database = {
         Row: {
           data_hash: string
           generated_at: string
-          insights: Json
+          insights: NonNullable<Json>
           month: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           data_hash: string
           generated_at?: string
-          insights: Json
+          insights: NonNullable<Json>
           month: string
           user_id: string
         }
         Update: {
           data_hash?: string
           generated_at?: string
-          insights?: Json
+          insights?: NonNullable<Json>
           month?: string
           user_id?: string
         }
@@ -80,21 +122,22 @@ export type Database = {
       }
       budget_history: {
         Row: {
-          category_budgets: Json
+          category_budgets: NonNullable<Json>
           created_at: string
           effective_month: string
           monthly_budget: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          category_budgets?: Json
+          category_budgets?: NonNullable<Json>
           created_at?: string
           effective_month: string
           monthly_budget: number
           user_id?: string
         }
         Update: {
-          category_budgets?: Json
+          category_budgets?: NonNullable<Json>
           created_at?: string
           effective_month?: string
           monthly_budget?: number
@@ -115,6 +158,7 @@ export type Database = {
           sort_order: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           archived?: boolean
           color: string
@@ -150,6 +194,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           ends_at: string
           id?: string
@@ -180,6 +225,7 @@ export type Database = {
           user_id: string
           week_start: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error?: string | null
@@ -209,18 +255,19 @@ export type Database = {
           ai_insights_enabled: boolean
           alert_threshold_pct: number
           cycle_start_day: number
-          default_payment_method: string
+          default_account_id: string | null
           include_in_digest: boolean
           monthly_budget: number
           rollover_enabled: boolean
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           ai_insights_enabled?: boolean
           alert_threshold_pct?: number
           cycle_start_day?: number
-          default_payment_method?: string
+          default_account_id?: string | null
           include_in_digest?: boolean
           monthly_budget?: number
           rollover_enabled?: boolean
@@ -231,14 +278,22 @@ export type Database = {
           ai_insights_enabled?: boolean
           alert_threshold_pct?: number
           cycle_start_day?: number
-          default_payment_method?: string
+          default_account_id?: string | null
           include_in_digest?: boolean
           monthly_budget?: number
           rollover_enabled?: boolean
           updated_at?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "expense_settings_default_account_fkey"
+            columns: ["user_id", "default_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["user_id", "id"]
+          },
+        ]
       }
       expenses: {
         Row: {
@@ -247,19 +302,20 @@ export type Database = {
           created_at: string
           description: string
           id: string
-          payment_method: string
+          account_id: string
           source: string
           spent_on: string
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           category_id: string
           created_at?: string
           description: string
           id?: string
-          payment_method: string
+          account_id: string
           source?: string
           spent_on?: string
           updated_at?: string
@@ -271,13 +327,20 @@ export type Database = {
           created_at?: string
           description?: string
           id?: string
-          payment_method?: string
+          account_id?: string
           source?: string
           spent_on?: string
           updated_at?: string
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "expenses_account_fkey"
+            columns: ["user_id", "account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["user_id", "id"]
+          },
           {
             foreignKeyName: "expenses_category_id_fkey"
             columns: ["category_id"]
@@ -296,6 +359,7 @@ export type Database = {
           state: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           goal_id: string
           id?: string
@@ -333,6 +397,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           done?: boolean
@@ -377,6 +442,7 @@ export type Database = {
           user_id: string
           year: number
         }
+        ComputedFields: never
         Insert: {
           area: string
           created_at?: string
@@ -414,6 +480,7 @@ export type Database = {
           tools: string[]
           used_at: string | null
         }
+        ComputedFields: never
         Insert: {
           code?: string
           created_at?: string
@@ -453,6 +520,7 @@ export type Database = {
           user_id: string
           work_mode: string | null
         }
+        ComputedFields: never
         Insert: {
           company?: string
           found_at?: string
@@ -507,6 +575,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           created_at?: string
@@ -539,19 +608,71 @@ export type Database = {
           },
         ]
       }
+      money_moves: {
+        Row: {
+          amount: number
+          created_at: string
+          from_account_id: string | null
+          id: string
+          moved_on: string
+          note: string
+          to_account_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          from_account_id?: string | null
+          id?: string
+          moved_on?: string
+          note?: string
+          to_account_id: string
+          user_id?: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          from_account_id?: string | null
+          id?: string
+          moved_on?: string
+          note?: string
+          to_account_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "money_moves_user_id_from_account_id_fkey"
+            columns: ["user_id", "from_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["user_id", "id"]
+          },
+          {
+            foreignKeyName: "money_moves_user_id_to_account_id_fkey"
+            columns: ["user_id", "to_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["user_id", "id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
           display_name: string
           journal_ai_summary_enabled: boolean
+          money_tracking: boolean
           tools: string[]
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_name?: string
           journal_ai_summary_enabled?: boolean
+          money_tracking?: boolean
           tools?: string[]
           updated_at?: string
           user_id?: string
@@ -560,6 +681,7 @@ export type Database = {
           created_at?: string
           display_name?: string
           journal_ai_summary_enabled?: boolean
+          money_tracking?: boolean
           tools?: string[]
           updated_at?: string
           user_id?: string
@@ -579,6 +701,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           done_at?: string | null
@@ -627,7 +750,7 @@ export type Database = {
           p_alert_threshold_pct: number
           p_category_budgets: Json
           p_cycle_start_day: number
-          p_default_payment_method: string
+          p_default_account_id: string
           p_include_in_digest: boolean
           p_monthly_budget: number
           p_rollover_enabled: boolean

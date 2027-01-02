@@ -1,7 +1,8 @@
 "use client";
 
 import { Field, Select, TextInput } from "@/components/ui/field";
-import { PAYMENT_LABELS, PAYMENT_METHODS, type Category, type ISODate, type PaymentMethod } from "@/lib/types";
+import { accountChoices } from "@/lib/money";
+import type { Account, Category, ISODate } from "@/lib/types";
 import type { DraftErrors, ExpenseDraft } from "./expense-draft";
 
 export function ExpenseFields({
@@ -9,6 +10,7 @@ export function ExpenseFields({
   draft,
   errors,
   categories,
+  accounts,
   today,
   onChange,
 }: {
@@ -16,6 +18,7 @@ export function ExpenseFields({
   draft: ExpenseDraft;
   errors: DraftErrors;
   categories: Category[];
+  accounts: Account[];
   today: ISODate;
   onChange: (next: ExpenseDraft) => void;
 }) {
@@ -53,11 +56,11 @@ export function ExpenseFields({
           invalid={!!errors.spent_on}
         />
       </Field>
-      <Field id={id("pay")} label="Paid with" error={errors.payment_method}>
-        <Select id={id("pay")} value={draft.payment_method} onChange={(e) => set("payment_method", e.target.value as PaymentMethod)}>
-          {PAYMENT_METHODS.map((m) => (
-            <option key={m} value={m}>
-              {PAYMENT_LABELS[m]}
+      <Field id={id("pay")} label="Paid with" error={errors.account_id}>
+        <Select id={id("pay")} value={draft.account_id} onChange={(e) => set("account_id", e.target.value)}>
+          {accountChoices(accounts, draft.account_id).map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
             </option>
           ))}
         </Select>

@@ -80,7 +80,7 @@ export function Sidebar() {
                 active ? "bg-ink font-semibold text-on-ink hover:text-on-ink" : "font-medium text-ink-soft hover:bg-subtle hover:text-ink",
               ].join(" ")}
             >
-              {item.label}
+              {item.tool === "expenses" && profile?.moneyTracking ? "Money" : item.label}
               {item.href === "/reminders" && dueSoon > 0 ? (
                 <>
                   <span
@@ -95,6 +95,21 @@ export function Sidebar() {
             </Link>
           );
         })}
+        {/* Settings only has money and accounts so far, so it's listed for people with Expenses. */}
+        {profile?.tools.includes("expenses") ? (
+          <Link
+            href="/settings"
+            aria-current={isActive(pathname, "/settings") ? "page" : undefined}
+            className={[
+              "flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-[10px] px-3 text-sm no-underline",
+              isActive(pathname, "/settings")
+                ? "bg-ink font-semibold text-on-ink hover:text-on-ink"
+                : "font-medium text-ink-soft hover:bg-subtle hover:text-ink",
+            ].join(" ")}
+          >
+            Settings
+          </Link>
+        ) : null}
         <button
           type="button"
           onClick={() => toast("New tools plug in later — each gets its own tables, page and digest reader.")}

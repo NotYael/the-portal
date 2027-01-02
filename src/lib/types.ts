@@ -8,15 +8,30 @@ export type ISODate = string;
 /** "YYYY-MM" */
 export type MonthKey = string;
 
-export const PAYMENT_METHODS = ["gcash", "card", "cash", "bank"] as const;
-export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+/** A wallet, bank or card: what "Paid with" lists, and where money tracking keeps a balance. */
+export interface Account {
+  id: string;
+  name: string;
+  color: string;
+  /** The balance at the start of `balance_since`; may be negative (a credit card). */
+  initial_balance: number;
+  balance_since: ISODate;
+  sort_order: number;
+  archived: boolean;
+}
 
-export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
-  gcash: "GCash",
-  card: "Card",
-  cash: "Cash",
-  bank: "Bank",
-};
+/** Money into an account (`from_account_id` null: a deposit) or between two accounts. */
+export interface MoneyMove {
+  id: string;
+  from_account_id: string | null;
+  to_account_id: string;
+  amount: number;
+  moved_on: ISODate;
+  note: string;
+  created_at: string;
+}
+
+export type NewMoneyMove = Pick<MoneyMove, "from_account_id" | "to_account_id" | "amount" | "moved_on" | "note">;
 
 export type CategorySlug =
   | "food"
@@ -48,7 +63,7 @@ export interface Expense {
   amount: number;
   spent_on: ISODate;
   description: string;
-  payment_method: PaymentMethod;
+  account_id: string;
   source: ExpenseSource;
   created_at: string;
   updated_at: string;
@@ -56,7 +71,7 @@ export interface Expense {
 
 export type NewExpense = Pick<
   Expense,
-  "category_id" | "amount" | "spent_on" | "description" | "payment_method" | "source"
+  "category_id" | "amount" | "spent_on" | "description" | "account_id" | "source"
 >;
 
 export type AlertThreshold = 80 | 90 | 100;
@@ -64,7 +79,8 @@ export type CycleStartDay = 1 | 15 | 30;
 
 export interface ExpenseSettings {
   monthly_budget: number;
-  default_payment_method: PaymentMethod;
+  /** null = the first unarchived account */
+  default_account_id: string | null;
   alert_threshold_pct: AlertThreshold;
   cycle_start_day: CycleStartDay;
   ai_insights_enabled: boolean;

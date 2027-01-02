@@ -10,16 +10,15 @@ import { saveExpenseSettings } from "@/lib/data/expense-book";
 import { budgetRowForMonth } from "@/lib/expense-stats";
 import { groupThousands, monthLong, monthShortYear, peso } from "@/lib/format";
 import { monthKeyOf } from "@/lib/dates";
-import {
-  PAYMENT_LABELS,
-  PAYMENT_METHODS,
-  type AlertThreshold,
-  type BudgetHistoryRow,
-  type Category,
-  type CategorySlug,
-  type ExpenseSettings,
-  type ISODate,
-  type PaymentMethod,
+import { activeAccounts, defaultAccountId } from "@/lib/money";
+import type {
+  Account,
+  AlertThreshold,
+  BudgetHistoryRow,
+  Category,
+  CategorySlug,
+  ExpenseSettings,
+  ISODate,
 } from "@/lib/types";
 
 function parseBudget(raw: string, allowEmpty: boolean): { value: number | null; error?: string } {
@@ -37,12 +36,14 @@ const formatInput = (raw: string) => {
 export function SettingsPanel({
   settings,
   categories,
+  accounts,
   history,
   today,
   onClose,
 }: {
   settings: ExpenseSettings;
   categories: Category[];
+  accounts: Account[];
   history: BudgetHistoryRow[];
   today: ISODate;
   onClose: () => void;
@@ -51,7 +52,7 @@ export function SettingsPanel({
   const currentMonth = monthKeyOf(today);
   const currentRow = budgetRowForMonth(history, currentMonth);
 
-  const [form, setForm] = useState<ExpenseSettings>(settings);
+  const [form, setForm] = useState<ExpenseSettings>(() => ({ ...settings, default_account_id: defaultAccountId(settings, accounts) || null }));
   const [budget, setBudget] = useState(groupThousands(currentRow?.monthly_budget ?? settings.monthly_budget));
   const [catBudgets, setCatBudgets] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -70,7 +71,8 @@ export function SettingsPanel({
   const overTotal = catTotal > parsedBudget;
 
   const reset = () => {
-    setForm({ ...DEFAULT_SETTINGS, cycle_start_day: form.cycle_start_day });
+    // Accounts are the user's own, so reset keeps the default account.
+    setForm({ ...DEFAULT_SETTINGS, cycle_start_day: form.cycle_start_day, default_account_id: form.default_account_id });
     setBudget(groupThousands(DEFAULT_SETTINGS.monthly_budget));
     setCatBudgets(Object.fromEntries(categories.map((c) => [c.slug, groupThousands(DEFAULT_CATEGORY_BUDGETS[c.slug])])));
     setErrors({});
@@ -131,15 +133,15 @@ export function SettingsPanel({
             className="font-mono"
           />
         </Field>
-        <Field id="set-pay" label="Default payment method">
+        <Field id="set-pay" label="Default account">
           <Select
             id="set-pay"
-            value={form.default_payment_method}
-            onChange={(e) => setForm({ ...form, default_payment_method: e.target.value as PaymentMethod })}
+            value={form.default_account_id ?? ""}
+            onChange={(e) => setForm({ ...form, default_account_id: e.target.value })}
           >
-            {PAYMENT_METHODS.map((m) => (
-              <option key={m} value={m}>
-                {PAYMENT_LABELS[m]}
+            {activeAccounts(accounts).map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
               </option>
             ))}
           </Select>

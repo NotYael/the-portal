@@ -8,24 +8,42 @@ describe("parseExpensesWithRules", () => {
     const { items, source } = parseExpensesWithRules("grab to ATC 186, coffee 140, gift for mama 1,500", TODAY);
     expect(source).toBe("rules");
     expect(items).toEqual([
-      { description: "Grab to ATC", amount: 186, category_slug: "transport", spent_on: TODAY, payment_method: null },
-      { description: "Coffee", amount: 140, category_slug: "food", spent_on: TODAY, payment_method: null },
-      { description: "Gift for mama", amount: 1500, category_slug: "gifts", spent_on: TODAY, payment_method: null },
+      { description: "Grab to ATC", amount: 186, category_slug: "transport", spent_on: TODAY, paid_with: null },
+      { description: "Coffee", amount: 140, category_slug: "food", spent_on: TODAY, paid_with: null },
+      { description: "Gift for mama", amount: 1500, category_slug: "gifts", spent_on: TODAY, paid_with: null },
     ]);
   });
 
   it("understands 1.5k, Taglish dates and stated payment methods", () => {
-    const { items } = parseExpensesWithRules("groceries sa Puregold 1.5k via GCash and pamasahe kahapon 60", TODAY);
+    const { items } = parseExpensesWithRules("groceries sa Puregold 1.5k via GCash and pamasahe kahapon 60", TODAY, ["GCash", "Cash"]);
     expect(items).toHaveLength(2);
-    expect(items[0]).toMatchObject({ amount: 1500, category_slug: "food", payment_method: "gcash", spent_on: TODAY });
+    expect(items[0]).toMatchObject({ amount: 1500, category_slug: "food", paid_with: "GCash", spent_on: TODAY });
     expect(items[0].description).toBe("Groceries sa Puregold");
     expect(items[1]).toMatchObject({ amount: 60, category_slug: "transport", spent_on: "2026-10-23" });
+  });
+
+  it("matches the user's own account names, longest first and as whole words", () => {
+    const accounts = ["Card", "BPI Card", "BDO"];
+    const { items } = parseExpensesWithRules("shoes 2k using bpi card, rent 6500 sa bdo, taxi 300 cardless", TODAY, accounts);
+    expect(items.map((i) => [i.description, i.paid_with])).toEqual([
+      ["Shoes", "BPI Card"],
+      ["Rent", "BDO"],
+      ["Taxi cardless", null],
+    ]);
+  });
+
+  it("only matches a very short account name after via/sa/using", () => {
+    const { items } = parseExpensesWithRules("bought a coffee 120, taxi 200 via A", TODAY, ["A"]);
+    expect(items.map((i) => [i.description, i.paid_with])).toEqual([
+      ["Bought a coffee", null],
+      ["Taxi", "A"],
+    ]);
   });
 
   it("skips chunks without an amount and defaults to other", () => {
     const { items } = parseExpensesWithRules("something nice, haircut 300", TODAY);
     expect(items).toEqual([
-      { description: "Haircut", amount: 300, category_slug: "other", spent_on: TODAY, payment_method: null },
+      { description: "Haircut", amount: 300, category_slug: "other", spent_on: TODAY, paid_with: null },
     ]);
   });
 

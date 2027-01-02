@@ -26,13 +26,16 @@ import type {
   JobMatch,
   JournalEntry,
   JournalTag,
+  MoneyMove,
   MonthKey,
-  PaymentMethod,
 } from "../types";
-import { DEFAULT_CATEGORIES, DEFAULT_CATEGORY_BUDGETS, DEFAULT_SETTINGS, JOURNAL_PROMPTS } from "./defaults";
+import { DEFAULT_CATEGORIES, DEFAULT_CATEGORY_BUDGETS, DEFAULT_SETTINGS, defaultAccounts, JOURNAL_PROMPTS } from "./defaults";
 import type { PortalState } from "./portal-state";
 
 export const RECORDS_START: MonthKey = "2025-03";
+
+/** A seeded account; each demo expense uses `acc-${via}`. */
+type Via = "gcash" | "card" | "cash" | "bank";
 
 const OLD_CATEGORY_BUDGETS: Record<CategorySlug, number> = {
   food: 6500,
@@ -45,7 +48,7 @@ const OLD_CATEGORY_BUDGETS: Record<CategorySlug, number> = {
   other: 1000,
 };
 
-const VARIABLE: [string, CategorySlug, number, number, PaymentMethod, number][] = [
+const VARIABLE: [string, CategorySlug, number, number, Via, number][] = [
   ["Coffee", "food", 120, 180, "gcash", 6],
   ["Lunch near office", "food", 180, 320, "cash", 7],
   ["Groceries — Puregold", "food", 900, 1800, "card", 3],
@@ -71,7 +74,7 @@ function seedMonth(key: MonthKey, today: ISODate): Expense[] {
   const old = year < 2026;
   const scale = old ? 0.76 : 0.82;
   const rows: Expense[] = [];
-  const add = (day: number, description: string, slug: CategorySlug, amount: number, via: PaymentMethod) => {
+  const add = (day: number, description: string, slug: CategorySlug, amount: number, via: Via) => {
     if (day > last) return;
     const spent_on = toISODate(year, month, day);
     const stamp = `${spent_on}T${String(8 + (rows.length % 12)).padStart(2, "0")}:00:00+08:00`;
@@ -81,7 +84,7 @@ function seedMonth(key: MonthKey, today: ISODate): Expense[] {
       amount: Math.round(amount),
       spent_on,
       description,
-      payment_method: via,
+      account_id: `acc-${via}`,
       source: "manual",
       created_at: stamp,
       updated_at: stamp,
@@ -263,11 +266,32 @@ function seedJournal(today: ISODate): JournalEntry[] {
   });
 }
 
+/**
+ * Demo balances start on the 1st of this month, with payday in Bank and a
+ * cash-in to GCash, so turning on money tracking shows believable numbers.
+ */
+export function seedMoney(today: ISODate): { accounts: PortalState["accounts"]; moves: MoneyMove[] } {
+  const start = `${monthKeyOf(today)}-01`;
+  const opening: Record<string, number> = { "acc-gcash": 6_500, "acc-card": 0, "acc-cash": 3_000, "acc-bank": 42_000 };
+  const accounts = defaultAccounts(start).map((a) => ({ ...a, initial_balance: opening[a.id] }));
+  const move = (from: string | null, to: string, amount: number, note: string): MoneyMove => ({
+    id: `seed-move-${to}-${amount}`,
+    from_account_id: from,
+    to_account_id: to,
+    amount,
+    moved_on: start,
+    note,
+    created_at: `${start}T09:00:00+08:00`,
+  });
+  return { accounts, moves: [move(null, "acc-bank", 35_000, "Salary"), move("acc-bank", "acc-gcash", 5_000, "Cash in")] };
+}
+
 export function seedPortal(today: ISODate): PortalState {
   return {
-    version: 3,
+    version: 4,
     seededOn: today,
-    profile: { name: "Danyael", email: "" },
+    profile: { name: "Danyael", email: "", money_tracking: false },
+    ...seedMoney(today),
     expenses: seedExpenses(today),
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
     settings: { ...DEFAULT_SETTINGS },

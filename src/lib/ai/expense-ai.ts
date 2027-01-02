@@ -23,7 +23,7 @@ import {
   type MonthStats,
 } from "../expense-stats";
 import { monthLong, monthShortYear, WEEKDAYS_LONG } from "../format";
-import { PAYMENT_LABELS, PAYMENT_METHODS, type CategorySlug, type ISODate } from "../types";
+import type { Account, CategorySlug, ISODate } from "../types";
 import type { TimeLimit } from "./gemini";
 
 export const MAX_QUESTION_LENGTH = 300;
@@ -39,7 +39,13 @@ const label = z.string().trim().max(60);
 
 // ---------- parse (quick add) ----------
 
-export const parseRequest = z.object({ text: z.string().trim().min(1).max(MAX_PARSE_LENGTH) });
+export const MAX_ACCOUNTS = 30;
+
+/** The note, plus the user's account names so "via BDO" can pick BDO (names only, never balances). */
+export const parseRequest = z.object({
+  text: z.string().trim().min(1).max(MAX_PARSE_LENGTH),
+  accounts: z.array(z.string().trim().min(1).max(40)).max(MAX_ACCOUNTS).default([]),
+});
 
 /**
  * Quick add answers in ~1–2s when a model is healthy, and the rule parser
@@ -55,40 +61,45 @@ export const PARSE_SYSTEM = `You turn a short note about money someone spent int
   Hints: Grab, Angkas, jeep, MRT, gas → transport. Rent, Meralco, water, internet → living. Spotify, Netflix, hosting → subs.
   gift, regalo → gifts. Shopee, Lazada → shopping. Meals, coffee, snacks, groceries → food.
 - spent_on: YYYY-MM-DD. Resolve relative dates ("yesterday", "kahapon", "last Friday") against today's date below; otherwise use today.
-- payment_method: gcash, card, cash or bank, only when the note says so ("via GCash"); otherwise null.
+- paid_with: one of the account names listed with the note, only when the note names it or clearly means it ("via GCash", "sa BDO"); otherwise null.
 If nothing in the note has an amount, return {"items": []}.`;
 
-export function parsePrompt(text: string, today: ISODate): string {
-  return `Today is ${WEEKDAYS_LONG[weekdayMon0(today)]}, ${today}.\nNote:\n"""\n${text}\n"""`;
+export function parsePrompt(text: string, today: ISODate, accounts: readonly string[] = []): string {
+  const names = accounts.length ? accounts.map((a) => JSON.stringify(a)).join(", ") : "none";
+  return `Today is ${WEEKDAYS_LONG[weekdayMon0(today)]}, ${today}.\nAccount names: ${names}\nNote:\n"""\n${text}\n"""`;
 }
 
-export const PARSE_SCHEMA = {
-  type: "OBJECT",
-  properties: {
-    items: {
-      type: "ARRAY",
+/** The answer's shape; paid_with may only be one of the user's account names. */
+export function parseSchema(accounts: readonly string[]) {
+  const paidWith = accounts.length ? { paid_with: { type: "STRING", enum: [...accounts], nullable: true } } : {};
+  return {
+    type: "OBJECT",
+    properties: {
       items: {
-        type: "OBJECT",
-        properties: {
-          description: { type: "STRING" },
-          amount: { type: "NUMBER" },
-          category_slug: { type: "STRING", enum: [...SLUGS] },
-          spent_on: { type: "STRING", description: "YYYY-MM-DD" },
-          payment_method: { type: "STRING", enum: [...PAYMENT_METHODS], nullable: true },
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: {
+            description: { type: "STRING" },
+            amount: { type: "NUMBER" },
+            category_slug: { type: "STRING", enum: [...SLUGS] },
+            spent_on: { type: "STRING", description: "YYYY-MM-DD" },
+            ...paidWith,
+          },
+          required: ["description", "amount", "category_slug", "spent_on"],
         },
-        required: ["description", "amount", "category_slug", "spent_on"],
       },
     },
-  },
-  required: ["items"],
-};
+    required: ["items"],
+  };
+}
 
 const parsedItem = z.object({
   description: z.string().trim().min(1),
   amount: z.number().finite().positive().max(10_000_000),
   category_slug: z.enum(SLUGS).catch("other"),
   spent_on: z.string(),
-  payment_method: z.enum(PAYMENT_METHODS).nullish().catch(null),
+  paid_with: z.string().nullish().catch(null),
 });
 
 /**
@@ -96,7 +107,7 @@ const parsedItem = z.object({
  * answer is rejected so the next model gets a turn. Dates in the future or
  * over a year back become today.
  */
-export function acceptParsed(raw: unknown, today: ISODate): ParsedExpense[] | null {
+export function acceptParsed(raw: unknown, today: ISODate, accounts: readonly string[] = []): ParsedExpense[] | null {
   const shape = z.object({ items: z.array(z.unknown()).max(30) }).safeParse(raw);
   if (!shape.success) return null;
   const items = shape.data.items.flatMap((item) => {
@@ -105,12 +116,13 @@ export function acceptParsed(raw: unknown, today: ISODate): ParsedExpense[] | nu
   });
   if (shape.data.items.length > 0 && items.length === 0) return null;
   const oldest = addDays(today, -366);
+  const names = new Map(accounts.map((name) => [name.toLowerCase(), name]));
   return items.map((item) => ({
     description: item.description.slice(0, 200),
     amount: Math.round(item.amount * 100) / 100,
     category_slug: item.category_slug,
     spent_on: isISODate(item.spent_on) && item.spent_on <= today && item.spent_on >= oldest ? item.spent_on : today,
-    payment_method: item.payment_method ?? null,
+    paid_with: names.get(item.paid_with?.trim().toLowerCase() ?? "") ?? null,
   }));
 }
 
@@ -256,8 +268,9 @@ export type AskData = z.infer<typeof askDataSchema>;
 export const askRequest = z.object({ question: z.string().trim().min(1).max(MAX_QUESTION_LENGTH), data: askDataSchema });
 
 /** The selected month's rows plus six months of totals: what Ask sends, and only when you ask. */
-export function askData(stats: MonthStats, input: MonthInput): AskData {
+export function askData(stats: MonthStats, input: MonthInput, accounts: readonly Account[]): AskData {
   const names = new Map(input.categories.map((c) => [c.id, c.label]));
+  const accountNames = new Map(accounts.map((a) => [a.id, a.name]));
   const groups = new Map<string, { description: string; count: number; total: number }>();
   for (const e of stats.rows) {
     const key = e.description.trim().toLowerCase();
@@ -275,7 +288,7 @@ export function askData(stats: MonthStats, input: MonthInput): AskData {
         description: e.description.slice(0, 200),
         category: names.get(e.category_id) ?? "Other",
         amount: e.amount,
-        paidWith: PAYMENT_LABELS[e.payment_method],
+        paidWith: accountNames.get(e.account_id) ?? "Unknown",
       })),
     byDescription: [...groups.values()]
       .sort((a, b) => b.total - a.total)

@@ -18,15 +18,8 @@ import {
   weekdayMon0,
 } from "./dates";
 import { MONTHS_SHORT, monthLong, monthShort, peso } from "./format";
-import {
-  PAYMENT_METHODS,
-  type BudgetHistoryRow,
-  type Category,
-  type Expense,
-  type ISODate,
-  type MonthKey,
-  type PaymentMethod,
-} from "./types";
+import { activeAccounts } from "./money";
+import type { Account, BudgetHistoryRow, Category, Expense, ISODate, MonthKey } from "./types";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -300,18 +293,21 @@ export function weekdayTotals(list: readonly Expense[]): number[] {
 }
 
 export interface PaymentShare {
-  method: PaymentMethod;
+  account: Account;
   total: number;
   share: number;
   count: number;
 }
 
-export function paymentSplit(list: readonly Expense[]): PaymentShare[] {
+/** Spending per account: every active account, plus archived ones this list still uses. */
+export function paymentSplit(list: readonly Expense[], accounts: readonly Account[]): PaymentShare[] {
   const total = sumAmounts(list);
-  return PAYMENT_METHODS.map((method) => {
-    const paid = list.filter((e) => e.payment_method === method);
+  const used = new Set(list.map((e) => e.account_id));
+  const shown = [...activeAccounts(accounts), ...accounts.filter((a) => a.archived && used.has(a.id))];
+  return shown.map((account) => {
+    const paid = list.filter((e) => e.account_id === account.id);
     const sum = sumAmounts(paid);
-    return { method, total: sum, share: total > 0 ? sum / total : 0, count: paid.length };
+    return { account, total: sum, share: total > 0 ? sum / total : 0, count: paid.length };
   });
 }
 

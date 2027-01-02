@@ -10,6 +10,7 @@ import {
   insightData,
   insightDataSchema,
   parsePrompt,
+  parseSchema,
 } from "./expense-ai";
 
 const TODAY = "2026-10-27";
@@ -27,11 +28,11 @@ function monthInput(month: MonthInput["month"]): MonthInput {
 }
 
 describe("acceptParsed", () => {
-  const item = { description: "Grab to ATC", amount: 186, category_slug: "transport", spent_on: TODAY, payment_method: null };
+  const item = { description: "Grab to ATC", amount: 186, category_slug: "transport", spent_on: TODAY, paid_with: null };
 
-  it("keeps good items and tidies amounts", () => {
-    expect(acceptParsed({ items: [{ ...item, amount: 186.004, payment_method: "gcash" }] }, TODAY)).toEqual([
-      { ...item, amount: 186, payment_method: "gcash" },
+  it("keeps good items, tidies amounts and matches the account name's case", () => {
+    expect(acceptParsed({ items: [{ ...item, amount: 186.004, paid_with: "gcash" }] }, TODAY, ["GCash"])).toEqual([
+      { ...item, amount: 186, paid_with: "GCash" },
     ]);
   });
 
@@ -41,9 +42,9 @@ describe("acceptParsed", () => {
     expect(acceptParsed({ items: [{ ...item, spent_on: "2026-10-26" }] }, TODAY)![0].spent_on).toBe("2026-10-26");
   });
 
-  it("maps unknown categories and payment methods to safe values", () => {
-    const [row] = acceptParsed({ items: [{ ...item, category_slug: "groceries", payment_method: "paypal" }] }, TODAY)!;
-    expect(row).toMatchObject({ category_slug: "other", payment_method: null });
+  it("maps unknown categories and accounts to safe values", () => {
+    const [row] = acceptParsed({ items: [{ ...item, category_slug: "groceries", paid_with: "PayPal" }] }, TODAY, ["GCash"])!;
+    expect(row).toMatchObject({ category_slug: "other", paid_with: null });
   });
 
   it("drops items without a usable amount, and rejects an answer with none left", () => {
@@ -57,6 +58,12 @@ describe("acceptParsed", () => {
 describe("parsePrompt", () => {
   it("tells the model today's weekday for relative dates", () => {
     expect(parsePrompt("coffee 140 kahapon", TODAY)).toContain("Tuesday, 2026-10-27");
+  });
+
+  it("lists the account names the answer may use", () => {
+    expect(parsePrompt("lunch 200 via bdo", TODAY, ["BDO", "GCash"])).toContain('Account names: "BDO", "GCash"');
+    expect(parseSchema(["BDO"]).properties.items.items.properties).toHaveProperty("paid_with.enum", ["BDO"]);
+    expect(parseSchema([]).properties.items.items.properties).not.toHaveProperty("paid_with");
   });
 });
 
@@ -107,10 +114,14 @@ describe("insightData", () => {
 describe("askData", () => {
   const input = monthInput("2026-10");
   const stats = computeMonthStats(input);
-  const data = askData(stats, input);
+  const data = askData(stats, input, seedPortal(TODAY).accounts);
 
   it("passes the route's own validation", () => {
     expect(askDataSchema.safeParse(data).success).toBe(true);
+  });
+
+  it("names the account each expense was paid with", () => {
+    expect(new Set(data.expenses.map((e) => e.paidWith))).toEqual(new Set(["GCash", "Card", "Cash", "Bank"]));
   });
 
   it("has every row of the month, totals per description and six months of totals", () => {

@@ -16,10 +16,11 @@ import {
   templateInsights,
   type MonthInput,
 } from "./expense-stats";
-import type { BudgetHistoryRow, CategorySlug, Expense, PaymentMethod } from "./types";
+import { defaultAccounts } from "./data/defaults";
+import type { BudgetHistoryRow, CategorySlug, Expense } from "./types";
 
 let seq = 0;
-function exp(spent_on: string, amount: number, slug: CategorySlug = "food", payment_method: PaymentMethod = "gcash", description = "Coffee"): Expense {
+function exp(spent_on: string, amount: number, slug: CategorySlug = "food", via = "gcash", description = "Coffee"): Expense {
   seq += 1;
   return {
     id: `e${seq}`,
@@ -27,7 +28,7 @@ function exp(spent_on: string, amount: number, slug: CategorySlug = "food", paym
     amount,
     spent_on,
     description,
-    payment_method,
+    account_id: `acc-${via}`,
     source: "manual",
     created_at: `${spent_on}T12:00:00+08:00`,
     updated_at: `${spent_on}T12:00:00+08:00`,
@@ -192,19 +193,26 @@ describe("month dashboard", () => {
     expect(insights[3]).toBe("Food is already past its category budget.");
   });
 
-  it("splits spending by payment method with a count per method", () => {
+  it("splits spending by account with a count per account", () => {
     const rows = [
       exp("2026-10-01", 6500, "living", "bank", "Rent"),
       exp("2026-10-03", 140),
       exp("2026-10-03", 160),
       exp("2026-10-07", 200, "transport", "cash", "Jeep"),
     ];
-    expect(paymentSplit(rows)).toEqual([
-      { method: "gcash", total: 300, share: 300 / 7000, count: 2 },
-      { method: "card", total: 0, share: 0, count: 0 },
-      { method: "cash", total: 200, share: 200 / 7000, count: 1 },
-      { method: "bank", total: 6500, share: 6500 / 7000, count: 1 },
+    const accounts = defaultAccounts("2026-01-01");
+    expect(paymentSplit(rows, accounts).map(({ account, ...share }) => ({ id: account.id, ...share }))).toEqual([
+      { id: "acc-gcash", total: 300, share: 300 / 7000, count: 2 },
+      { id: "acc-card", total: 0, share: 0, count: 0 },
+      { id: "acc-cash", total: 200, share: 200 / 7000, count: 1 },
+      { id: "acc-bank", total: 6500, share: 6500 / 7000, count: 1 },
     ]);
+  });
+
+  it("keeps an archived account only while the month still uses it", () => {
+    const accounts = defaultAccounts("2026-01-01").map((a) => (a.id === "acc-bank" || a.id === "acc-card" ? { ...a, archived: true } : a));
+    const ids = paymentSplit([exp("2026-10-01", 6500, "living", "bank", "Rent")], accounts).map((p) => p.account.id);
+    expect(ids).toEqual(["acc-gcash", "acc-cash", "acc-bank"]);
   });
 });
 

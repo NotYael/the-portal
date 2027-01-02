@@ -6,14 +6,8 @@ import { Dot } from "@/components/ui/dot";
 import { useToast } from "@/components/ui/toast";
 import { addExpenses } from "@/lib/data/expense-book";
 import { MAX_PARSE_LENGTH } from "@/lib/expense-parser";
-import {
-  PAYMENT_LABELS,
-  PAYMENT_METHODS,
-  type Category,
-  type ExpenseSettings,
-  type ISODate,
-  type PaymentMethod,
-} from "@/lib/types";
+import { accountByName, accountChoices, activeAccounts, defaultAccountId } from "@/lib/money";
+import type { Account, Category, ExpenseSettings, ISODate } from "@/lib/types";
 import { parseQuickAdd } from "./ai-client";
 import { validateDraft, type DraftErrors, type ExpenseDraft } from "./expense-draft";
 
@@ -32,11 +26,13 @@ interface PreviewRow extends ExpenseDraft {
  */
 export function QuickAdd({
   categories,
+  accounts,
   settings,
   today,
   onParseFailed,
 }: {
   categories: Category[];
+  accounts: Account[];
   settings: ExpenseSettings;
   today: ISODate;
   /** Opens the manual form with the text; without it (e.g. on Home) only a hint shows. */
@@ -62,7 +58,7 @@ export function QuickAdd({
     }
     setParsing(true);
     setError(null);
-    const { items, source, notice } = await parseQuickAdd(text, today);
+    const { items, source, notice } = await parseQuickAdd(text, today, activeAccounts(accounts).map((a) => a.name));
     setParsing(false);
     if (items.length === 0) {
       setRows(null);
@@ -81,7 +77,7 @@ export function QuickAdd({
         amount: String(item.amount),
         category_id: (bySlug.get(item.category_slug) ?? bySlug.get("other") ?? categories[0]).id,
         spent_on: item.spent_on,
-        payment_method: item.payment_method ?? settings.default_payment_method,
+        account_id: accountByName(accounts, item.paid_with)?.id ?? defaultAccountId(settings, accounts),
         description: item.description,
         errors: {},
       })),
@@ -99,7 +95,7 @@ export function QuickAdd({
 
   const save = async () => {
     if (!rows || saving) return;
-    const checked = rows.map((r) => ({ row: r, ...validateDraft(r, today, categories) }));
+    const checked = rows.map((r) => ({ row: r, ...validateDraft(r, today, categories, accounts) }));
     if (checked.some((c) => !c.value)) {
       setRows(checked.map((c) => ({ ...c.row, errors: c.errors })));
       return;
@@ -202,13 +198,14 @@ export function QuickAdd({
                     <label className="sr-only" htmlFor={`qa-pay-${r.key}`}>{`Paid with ${i + 1}`}</label>
                     <select
                       id={`qa-pay-${r.key}`}
-                      value={r.payment_method}
-                      onChange={(e) => updateRow(r.key, { payment_method: e.target.value as PaymentMethod })}
+                      value={r.account_id}
+                      onChange={(e) => updateRow(r.key, { account_id: e.target.value })}
+                      aria-invalid={!!r.errors.account_id || undefined}
                       className={darkControl}
                     >
-                      {PAYMENT_METHODS.map((m) => (
-                        <option key={m} value={m}>
-                          {PAYMENT_LABELS[m]}
+                      {accountChoices(accounts, r.account_id).map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
                         </option>
                       ))}
                     </select>

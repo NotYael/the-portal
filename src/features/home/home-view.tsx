@@ -114,7 +114,7 @@ export function HomeView() {
 
       <CountdownHero />
 
-      <QuickAdd categories={data.categories} settings={data.settings} today={today} />
+      <QuickAdd categories={data.categories} accounts={data.accounts} settings={data.settings} today={today} />
 
       <BudgetAlert stats={stats} thresholdPct={data.settings.alert_threshold_pct} />
 

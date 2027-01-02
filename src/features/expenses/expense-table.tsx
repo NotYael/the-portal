@@ -6,7 +6,7 @@ import { Dot } from "@/components/ui/dot";
 import { sumAmounts } from "@/lib/expense-stats";
 import { monthLong, peso, pesoExact, shortDate } from "@/lib/format";
 import { useAmountsHidden } from "@/lib/use-amounts-hidden";
-import { PAYMENT_LABELS, type Category, type Expense, type ISODate, type MonthKey } from "@/lib/types";
+import type { Account, Category, Expense, ISODate, MonthKey } from "@/lib/types";
 import { EditDrawer } from "./edit-drawer";
 
 const th = "sticky top-0 z-[1] bg-subtle px-4 py-3 text-xs font-semibold text-muted border-b border-line";
@@ -17,11 +17,13 @@ export function ExpenseTable({
   month,
   rows,
   categories,
+  accounts,
   today,
 }: {
   month: MonthKey;
   rows: Expense[];
   categories: Category[];
+  accounts: Account[];
   today: ISODate;
 }) {
   const [filter, setFilter] = useState<string>("all");
@@ -29,6 +31,7 @@ export function ExpenseTable({
   // The edit drawer shows the amount, so rows can't be opened while amounts are hidden.
   const locked = useAmountsHidden();
   const byId = new Map(categories.map((c) => [c.id, c]));
+  const accountName = (id: string) => accounts.find((a) => a.id === id)?.name ?? "—";
 
   const shown = rows
     .filter((e) => filter === "all" || e.category_id === filter)
@@ -75,7 +78,7 @@ export function ExpenseTable({
                   <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
                     {cat ? <Dot color={cat.color} /> : null}
                     <span className="truncate">
-                      {cat?.label ?? "—"} · {shortDate(e.spent_on)} · {PAYMENT_LABELS[e.payment_method]}
+                      {cat?.label ?? "—"} · {shortDate(e.spent_on)} · {accountName(e.account_id)}
                     </span>
                   </span>
                 </span>
@@ -149,7 +152,7 @@ export function ExpenseTable({
                         {cat?.label ?? "—"}
                       </span>
                     </td>
-                    <td className={`${td} text-muted`}>{PAYMENT_LABELS[e.payment_method]}</td>
+                    <td className={`${td} text-muted`}>{accountName(e.account_id)}</td>
                     <td className={`${td} text-right font-mono`}>{pesoExact(e.amount)}</td>
                   </tr>
                 );
@@ -159,7 +162,7 @@ export function ExpenseTable({
         </table>
       </div>
 
-      <EditDrawer expense={editing} categories={categories} today={today} onClose={() => setEditing(null)} />
+      <EditDrawer expense={editing} categories={categories} accounts={accounts} today={today} onClose={() => setEditing(null)} />
     </section>
   );
 }
